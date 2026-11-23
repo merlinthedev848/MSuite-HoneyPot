@@ -58,7 +58,25 @@ func NewClient(cfg *config.Config) *Client {
 	baseURL := RESTBaseURL(cfg.MikroTikHost, cfg.MikroTikPort, cfg.MikroTikUseSSL)
 	tr := &http.Transport{ResponseHeaderTimeout: 5 * time.Second}
 	if restUsesTLS(cfg.MikroTikPort, cfg.MikroTikUseSSL) {
-		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+		tlsCfg := &tls.Config{
+			MinVersion:    tls.VersionTLS10,
+			Renegotiation: tls.RenegotiateFreelyAsClient,
+			CipherSuites: []uint16{
+				tls.TLS_AES_128_GCM_SHA256,
+				tls.TLS_AES_256_GCM_SHA384,
+				tls.TLS_CHACHA20_POLY1305_SHA256,
+				tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,
+				tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
+				tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+				tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+				tls.TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA,
+				tls.TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA,
+				tls.TLS_RSA_WITH_AES_128_GCM_SHA256,
+				tls.TLS_RSA_WITH_AES_256_GCM_SHA384,
+				tls.TLS_RSA_WITH_AES_128_CBC_SHA,
+				tls.TLS_RSA_WITH_AES_256_CBC_SHA,
+			},
+		}
 		if cfg.MikroTikHost != "" && net.ParseIP(cfg.MikroTikHost) == nil {
 			tlsCfg.ServerName = cfg.MikroTikHost
 		}
@@ -277,6 +295,9 @@ func (c *Client) TestConnection() (*SystemResource, error) {
 
 	resp, respBody, err := c.doWith(c.probeClient, http.MethodGet, "/system/resource", nil)
 	if err != nil {
+		if strings.Contains(err.Error(), "handshake failure") {
+			return nil, fmt.Errorf("TLS handshake failed connecting to %s. If your router uses plaintext www on 8480, set 'mikrotik_port': 8480 and 'mikrotik_use_ssl': false in config; if using www-ssl on %d, verify a certificate is assigned (/ip service set www-ssl certificate=router-cert)", c.baseURL, c.cfg.MikroTikPort)
+		}
 		return nil, fmt.Errorf("www on %s is not answering: %w", c.baseURL, err)
 	}
 	if resp.StatusCode != http.StatusOK {

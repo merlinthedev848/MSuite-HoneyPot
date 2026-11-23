@@ -3,228 +3,661 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MSuite HoneyPot - Live Threat Defense</title>
+    <title>MSuite Network Ingress Defender</title>
     <style>
         :root {
-            --bg-dark: #0f172a;
-            --card-bg: #1e293b;
-            --border-color: #334155;
-            --text-primary: #f8fafc;
-            --text-secondary: #94a3b8;
-            --accent-red: #ef4444;
-            --accent-green: #22c55e;
-            --accent-blue: #38bdf8;
-            --accent-amber: #f59e0b;
+            --bg-page: #0b0d13;
+            --bg-surface: #12151f;
+            --bg-surface-elevated: #181c2b;
+            --border-subtle: #1e2336;
+            --border-muted: #2a3147;
+            --text-heading: #f8fafc;
+            --text-body: #94a3b8;
+            --text-muted: #64748b;
+            --accent-primary: #3b82f6;
+            --accent-primary-hover: #2563eb;
+            --status-success: #10b981;
+            --status-danger: #f43f5e;
+            --status-warning: #f59e0b;
+            --status-info: #0ea5e9;
+            --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
         }
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif; }
-        body { background-color: var(--bg-dark); color: var(--text-primary); padding: 24px; line-height: 1.5; }
-        .container { max-width: 1280px; margin: 0 auto; }
-        header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-bottom: 18px; border-bottom: 1px solid var(--border-color); margin-bottom: 20px; }
-        .logo-area { display: flex; align-items: center; gap: 12px; min-width: 0; }
-        .logo-badge { background: linear-gradient(135deg, #ef4444, #b91c1c); padding: 6px 12px; border-radius: 6px; font-weight: bold; font-size: 14px; letter-spacing: 1px; flex: none; }
-        h1 { font-size: 22px; font-weight: 700; }
-        h2 { font-size: 16px; font-weight: 650; }
-        .status-pill { display: flex; align-items: center; gap: 8px; font-size: 13px; background: var(--card-bg); padding: 8px 14px; border-radius: 20px; border: 1px solid var(--border-color); flex: none; }
-        .indicator { width: 10px; height: 10px; border-radius: 50%; background: var(--accent-green); box-shadow: 0 0 8px var(--accent-green); flex: none; }
-        .indicator.offline { background: var(--accent-red); box-shadow: 0 0 8px var(--accent-red); }
 
-        .grid-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
-        .card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 16px 18px; }
-        .stat-card { display: flex; flex-direction: column; min-height: 156px; }
-        .card-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); line-height: 1.4; }
-        .stat-card .card-title { min-height: 2.8em; }
-        .card-value { font-size: 28px; font-weight: 750; line-height: 1.25; margin-top: 8px; display: flex; align-items: flex-end; overflow-wrap: anywhere; }
-        .stat-card .card-value { min-height: 2.5em; }
-        .card-value.named { font-size: 20px; font-weight: 700; }
-        .card-value.danger { color: var(--accent-red); }
-        .card-value.amber { color: var(--accent-amber); }
-        .card-sub { font-size: 12px; color: var(--text-secondary); line-height: 1.4; margin-top: 10px; }
-        .stat-card .card-sub { min-height: 2.8em; }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background-color: var(--bg-page);
+            color: var(--text-body);
+            font-family: var(--font-sans);
+            font-size: 13px;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+            padding: 24px;
+        }
 
-        .stack { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
-        .side-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: stretch; }
-        .panel { display: flex; flex-direction: column; min-height: 220px; }
-        .panel-note { font-size: 12px; color: var(--text-secondary); margin-top: 4px; min-height: 1.4em; }
-        .panel-body { flex: 1; min-height: 112px; max-height: 280px; overflow: auto; margin-top: 10px; }
+        .container {
+            max-width: 1380px;
+            margin: 0 auto;
+        }
 
-        .feed-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
-        .badge-live { background: rgba(34, 197, 94, 0.2); color: var(--accent-green); font-size: 11px; padding: 2px 8px; border-radius: 4px; font-weight: bold; flex: none; }
+        /* Top Header */
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 16px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid var(--border-subtle);
+            margin-bottom: 22px;
+        }
 
-        .table-container { overflow: auto; max-height: 460px; }
-        table { width: 100%; border-collapse: collapse; font-size: 13px; }
-        th { text-align: left; padding: 10px 12px; background: #162032; color: var(--text-secondary); position: sticky; top: 0; z-index: 10; font-weight: 600; white-space: nowrap; }
-        td { padding: 11px 12px; border-bottom: 1px solid rgba(255,255,255,0.05); vertical-align: top; }
-        tr:hover { background-color: rgba(255,255,255,0.02); }
+        .brand-area {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .brand-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 8px;
+            background: var(--bg-surface-elevated);
+            border: 1px solid var(--border-muted);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--text-heading);
+            flex: none;
+        }
+
+        .brand-text h1 {
+            font-size: 17px;
+            font-weight: 600;
+            color: var(--text-heading);
+            letter-spacing: -0.01em;
+        }
+
+        .brand-text p {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+            font-weight: 500;
+            background: var(--bg-surface);
+            padding: 6px 14px;
+            border-radius: 6px;
+            border: 1px solid var(--border-subtle);
+            color: var(--text-heading);
+            flex: none;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--status-success);
+            flex: none;
+        }
+
+        .status-dot.offline {
+            background: var(--status-danger);
+        }
+
+        /* Diagnostic / Error Alert Banner */
+        .diagnostic-banner {
+            display: none;
+            background: rgba(244, 63, 94, 0.08);
+            border: 1px solid rgba(244, 63, 94, 0.25);
+            border-radius: 8px;
+            padding: 12px 16px;
+            margin-bottom: 20px;
+            font-size: 12px;
+            color: #fecdd3;
+            line-height: 1.6;
+        }
+
+        .diagnostic-banner strong {
+            color: #ffe4e6;
+        }
+
+        .diagnostic-banner code {
+            font-family: var(--font-mono);
+            background: rgba(0, 0, 0, 0.4);
+            padding: 1px 5px;
+            border-radius: 3px;
+            font-size: 11px;
+            color: #fecdd3;
+        }
+
+        /* Metric KPI Cards */
+        .grid-stats {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+
+        .card {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 8px;
+            padding: 16px 18px;
+        }
+
+        .stat-card {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .card-title {
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+            font-weight: 600;
+            margin-bottom: 6px;
+        }
+
+        .card-value {
+            font-size: 24px;
+            font-weight: 700;
+            color: var(--text-heading);
+            letter-spacing: -0.02em;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .card-value.danger { color: var(--status-danger); }
+        .card-value.named { font-size: 17px; font-weight: 600; }
+        .card-sub {
+            font-size: 12px;
+            color: var(--text-muted);
+            margin-top: 6px;
+        }
+
+        /* Layout Stack */
+        .stack {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .feed-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 12px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--border-subtle);
+            margin-bottom: 14px;
+        }
+
+        .feed-header h2 {
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-heading);
+        }
+
+        .badge-live {
+            background: rgba(16, 185, 129, 0.1);
+            color: var(--status-success);
+            border: 1px solid rgba(16, 185, 129, 0.2);
+            font-size: 10px;
+            padding: 2px 7px;
+            border-radius: 4px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            flex: none;
+        }
+
+        /* Filter Search Box */
+        .filter-box {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--bg-surface-elevated);
+            border: 1px solid var(--border-muted);
+            border-radius: 6px;
+            padding: 4px 10px;
+        }
+
+        .filter-box input {
+            background: transparent;
+            border: none;
+            outline: none;
+            color: var(--text-heading);
+            font-size: 12px;
+            width: 200px;
+        }
+
+        .filter-box input::placeholder {
+            color: var(--text-muted);
+        }
+
+        /* Tables */
+        .table-container {
+            overflow: auto;
+            max-height: 480px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+        }
+
+        th {
+            text-align: left;
+            padding: 9px 12px;
+            background: var(--bg-surface-elevated);
+            color: var(--text-muted);
+            position: sticky;
+            top: 0;
+            z-index: 10;
+            font-weight: 600;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            border-bottom: 1px solid var(--border-subtle);
+            white-space: nowrap;
+        }
+
+        td {
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--border-subtle);
+            vertical-align: top;
+            color: var(--text-body);
+        }
+
+        tr:hover td {
+            background-color: rgba(255, 255, 255, 0.02);
+        }
+
         .col-num { text-align: right; font-variant-numeric: tabular-nums; }
-        .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-        .path { color: var(--accent-blue); overflow-wrap: anywhere; }
+        .mono { font-family: var(--font-mono); }
+        .path { color: #93c5fd; overflow-wrap: anywhere; }
         .host { overflow-wrap: anywhere; }
-        .muted { color: var(--text-secondary); }
-        .ua { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: 12px; }
+        .muted { color: var(--text-muted); }
+        .ua { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 11px; }
         .nowrap { white-space: nowrap; }
 
-        .tag { display: inline-block; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: bold; font-family: monospace; }
-        .tag-blocked { background: rgba(239, 68, 68, 0.2); color: var(--accent-red); border: 1px solid rgba(239, 68, 68, 0.4); }
-        .tag-whitelisted { background: rgba(56, 189, 248, 0.2); color: var(--accent-blue); }
-        .method-get { color: var(--accent-green); font-weight: bold; }
-        .method-post { color: var(--accent-amber); font-weight: bold; }
+        /* Chips & Tags */
+        .tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 500;
+            font-family: var(--font-mono);
+            white-space: nowrap;
+        }
 
-        .btn { background: #2563eb; color: #fff; border: none; padding: 8px 12px; border-radius: 4px; font-size: 12px; cursor: pointer; transition: 0.2s; }
-        .btn:hover { background: #1d4ed8; }
-        .btn-danger { background: #dc2626; }
-        .btn-danger:hover { background: #b91c1c; }
+        .tag-blocked {
+            background: rgba(244, 63, 94, 0.1);
+            color: #fb7185;
+            border: 1px solid rgba(244, 63, 94, 0.25);
+        }
 
-        .list-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 13px; }
-        .list-item-title { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
-        .list-item-count { background: #334155; padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: bold; flex: none; }
+        .tag-whitelisted {
+            background: rgba(14, 165, 233, 0.1);
+            color: #38bdf8;
+            border: 1px solid rgba(14, 165, 233, 0.25);
+        }
 
-        .manual-block-box { display: flex; gap: 8px; margin-top: auto; padding-top: 14px; }
-        .manual-block-box input { flex: 1; min-width: 0; background: #0f172a; border: 1px solid var(--border-color); color: #fff; padding: 8px 12px; border-radius: 4px; font-size: 13px; }
-        .import-box { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-        .import-box textarea, .import-box input[type="file"] { width: 100%; background: #0f172a; border: 1px solid var(--border-color); color: var(--text-primary); padding: 8px 12px; border-radius: 4px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-        .import-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        .method-get {
+            color: #60a5fa;
+            font-weight: 600;
+            background: rgba(59, 130, 246, 0.1);
+            padding: 2px 5px;
+            border-radius: 3px;
+        }
 
-        @media (max-width: 1100px) {
+        .method-post {
+            color: #fbbf24;
+            font-weight: 600;
+            background: rgba(245, 158, 11, 0.1);
+            padding: 2px 5px;
+            border-radius: 3px;
+        }
+
+        /* Buttons & Forms */
+        .btn {
+            background: var(--accent-primary);
+            color: #fff;
+            border: none;
+            padding: 7px 12px;
+            border-radius: 6px;
+            font-size: 12px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+
+        .btn:hover { background: var(--accent-primary-hover); }
+
+        .btn-danger {
+            background: transparent;
+            border: 1px solid rgba(244, 63, 94, 0.3);
+            color: #fb7185;
+            padding: 2px 7px;
+            border-radius: 4px;
+            font-size: 11px;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+
+        .btn-danger:hover {
+            background: rgba(244, 63, 94, 0.15);
+        }
+
+        /* Side Grid (4 columns/cards) */
+        .side-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+            align-items: stretch;
+        }
+
+        .panel {
+            display: flex;
+            flex-direction: column;
+            min-height: 220px;
+        }
+
+        .panel-note {
+            font-size: 11px;
+            color: var(--text-muted);
+            margin-top: 2px;
+            margin-bottom: 8px;
+        }
+
+        .panel-body {
+            flex: 1;
+            max-height: 260px;
+            overflow-y: auto;
+        }
+
+        .list-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 10px;
+            padding: 7px 0;
+            border-bottom: 1px solid var(--border-subtle);
+            font-size: 12px;
+        }
+
+        .list-item:last-child {
+            border-bottom: none;
+        }
+
+        .list-item-title {
+            font-family: var(--font-mono);
+            overflow-wrap: anywhere;
+        }
+
+        .list-item-count {
+            background: var(--bg-surface-elevated);
+            border: 1px solid var(--border-subtle);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 600;
+            font-family: var(--font-mono);
+            color: var(--text-muted);
+            flex: none;
+        }
+
+        .manual-block-box {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: auto;
+            padding-top: 10px;
+        }
+
+        .manual-block-box input {
+            width: 100%;
+            background: var(--bg-surface-elevated);
+            border: 1px solid var(--border-muted);
+            border-radius: 6px;
+            color: var(--text-heading);
+            padding: 7px 10px;
+            font-size: 12px;
+            font-family: var(--font-mono);
+            outline: none;
+        }
+
+        .manual-block-box input:focus {
+            border-color: var(--accent-primary);
+        }
+
+        .manual-block-box button {
+            width: 100%;
+            background: #e11d48;
+        }
+        .manual-block-box button:hover {
+            background: #be123c;
+        }
+
+        /* Import Nginx Log Card */
+        .import-box {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-top: 6px;
+        }
+
+        .import-box textarea {
+            width: 100%;
+            background: var(--bg-surface-elevated);
+            border: 1px solid var(--border-muted);
+            color: var(--text-heading);
+            padding: 8px 12px;
+            border-radius: 6px;
+            font-size: 11px;
+            font-family: var(--font-mono);
+            outline: none;
+            resize: vertical;
+        }
+
+        .import-box textarea:focus {
+            border-color: var(--accent-primary);
+        }
+
+        .import-actions {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .import-actions input[type="file"] {
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        @media (max-width: 1200px) {
+            .side-grid { grid-template-columns: 1fr 1fr; }
             .grid-stats { grid-template-columns: 1fr 1fr; }
         }
         @media (max-width: 720px) {
-            body { padding: 16px; }
+            body { padding: 14px; }
             header { align-items: flex-start; flex-direction: column; }
-            .grid-stats, .side-grid { grid-template-columns: 1fr; }
-            .stat-card { min-height: 0; }
+            .side-grid, .grid-stats { grid-template-columns: 1fr; }
         }
     </style>
 </head>
 <body>
     <div class="container">
+        <!-- Header -->
         <header>
-            <div class="logo-area">
-                <span class="logo-badge">MSUITE</span>
-                <h1>HoneyPot Threat Defense</h1>
+            <div class="brand-area">
+                <div class="brand-icon">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                    </svg>
+                </div>
+                <div class="brand-text">
+                    <h1>MSuite Network Ingress Defender</h1>
+                    <p>Automated Honeypot & MikroTik Border Nullrouter</p>
+                </div>
             </div>
             <div class="status-pill">
-                <div class="indicator offline" id="mt-indicator"></div>
+                <div class="status-dot offline" id="mt-indicator"></div>
                 <span id="mt-status-text">MikroTik Offline</span>
             </div>
         </header>
 
+        <!-- Diagnostic / Connection Error Banner -->
+        <div class="diagnostic-banner" id="error-banner"></div>
+
+        <!-- Metric KPI Cards -->
         <div class="grid-stats">
             <div class="card stat-card">
                 <div class="card-title">Attacks Intercepted</div>
                 <div class="card-value" id="stat-total">0</div>
-                <div class="card-sub">Total bot probe requests</div>
+                <div class="card-sub">Total bot probes & scanning requests</div>
             </div>
             <div class="card stat-card">
                 <div class="card-title">Threat IPs Nullrouted</div>
                 <div class="card-value danger" id="stat-blocked">0</div>
-                <div class="card-sub">Active on the MikroTik list, including after a restart</div>
+                <div class="card-sub">Active in MikroTik address list</div>
             </div>
             <div class="card stat-card">
                 <div class="card-title">MikroTik Router</div>
-                <div class="card-value named mono" id="mt-model">RouterOS v7</div>
+                <div class="card-value named mono" id="mt-model">RouterOS</div>
                 <div class="card-sub" id="mt-details">Uptime: -- | CPU: --%</div>
             </div>
             <div class="card stat-card">
                 <div class="card-title">Target List Name</div>
-                <div class="card-value named amber" id="stat-list">MSuite-Blacklist</div>
+                <div class="card-value named mono" style="color: #60a5fa;" id="stat-list">MSuite-Blacklist</div>
                 <div class="card-sub" id="stat-timeout">Timeout: 7d drop in prerouting</div>
             </div>
         </div>
 
+        <!-- Main Layout Stack -->
         <div class="stack">
+            <!-- Live Attacks Table -->
             <div class="card">
                 <div class="feed-header">
-                    <h2>Live Intercepted Attacks</h2>
-                    <span class="badge-live">● REAL-TIME STREAM</span>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <h2>Live Intercepted Activity</h2>
+                        <span class="badge-live">LIVE STREAM</span>
+                    </div>
+                    <div class="filter-box">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        </svg>
+                        <input type="text" id="filter-input" placeholder="Filter by IP, path, host..." oninput="applyFilter()">
+                    </div>
                 </div>
                 <div class="table-container">
                     <table>
                         <thead>
                             <tr>
-                                <th>Time</th>
-                                <th>Attacker IP</th>
-                                <th>Owner</th>
+                                <th>Timestamp</th>
+                                <th>Source IP</th>
+                                <th>Owner / ASN</th>
                                 <th>Method</th>
                                 <th>Host</th>
-                                <th>Path / Target</th>
-                                <th>Action</th>
+                                <th>Target Path</th>
+                                <th>Action Taken</th>
                                 <th>User-Agent</th>
                             </tr>
                         </thead>
                         <tbody id="attack-rows">
-                            <tr><td colspan="8" style="text-align:center; color: var(--text-secondary); padding: 30px;">Listening for incoming probes from Nginx...</td></tr>
+                            <tr><td colspan="8" style="text-align:center; color: var(--text-muted); padding: 30px;">Listening for incoming probes from Nginx...</td></tr>
                         </tbody>
                     </table>
                 </div>
             </div>
 
+            <!-- Side Intelligence Cards (4 across) -->
             <div class="side-grid">
+                <!-- Manual Block -->
                 <div class="card panel">
-                    <div class="card-title">Manual MikroTik Block</div>
-                    <p class="panel-note">Directly nullroute an IP into MikroTik firewall</p>
+                    <div class="card-title">Manual Nullroute</div>
+                    <p class="panel-note">Add an IP directly to the MikroTik address list</p>
                     <div class="manual-block-box">
                         <input type="text" id="manual-ip-input" placeholder="e.g. 198.51.100.25">
-                        <button class="btn btn-danger" onclick="manualBlock()">Block IP</button>
+                        <button class="btn" onclick="manualBlock()">Block IP</button>
                     </div>
                 </div>
 
+                <!-- Top Paths -->
                 <div class="card panel">
-                    <div class="card-title">Top Targeted Paths</div>
+                    <div class="card-title">Top Targeted URIs</div>
+                    <p class="panel-note">Most probed attack vectors</p>
                     <div class="panel-body" id="top-paths-list">
-                        <div class="muted" style="font-size: 12px;">No attacks logged yet.</div>
+                        <div class="muted" style="font-size: 12px;">No activity logged yet.</div>
                     </div>
                 </div>
 
+                <!-- Active Nullroutes on Router -->
                 <div class="card panel">
                     <div class="card-title">Nullrouted on MikroTik</div>
-                    <p class="panel-note">Read from the router. An update does not remove these.</p>
+                    <p class="panel-note">Active addresses on the router</p>
                     <div class="panel-body" id="router-blocks">
-                        <div class="muted" style="font-size: 12px;">Reading the address list...</div>
+                        <div class="muted" style="font-size: 12px;">Reading router address list...</div>
                     </div>
                 </div>
 
+                <!-- Top Attacking IPs -->
                 <div class="card panel">
                     <div class="card-title">Top Scanning IPs</div>
+                    <p class="panel-note">Addresses generating highest volume</p>
                     <div class="panel-body" id="top-ips-list">
-                        <div class="muted" style="font-size: 12px;">No IPs recorded yet.</div>
+                        <div class="muted" style="font-size: 12px;">No addresses recorded yet.</div>
                     </div>
                 </div>
             </div>
 
+            <!-- Nginx Log Import -->
             <div class="card">
                 <div class="feed-header">
-                    <h2>Import nginx log</h2>
+                    <h2>Import Nginx Access Log</h2>
                 </div>
-                <p class="panel-note">One pass over a pasted or uploaded access log. The file can come from another machine. This does not follow the log.</p>
+                <p class="panel-note">Perform a single batch pass over pasted or uploaded access log lines to backfill threats.</p>
                 <div class="import-box">
-                    <textarea id="import-log-text" rows="4" placeholder="Paste nginx access log lines"></textarea>
+                    <textarea id="import-log-text" rows="3" placeholder="Paste access.log lines here..."></textarea>
                     <div class="import-actions">
                         <input type="file" id="import-log-file" accept=".log,text/plain">
-                        <button class="btn" onclick="importLog()">Import once</button>
+                        <button class="btn" onclick="importLog()">Process Log</button>
+                        <div id="import-log-result" class="muted" style="font-size: 12px;"></div>
                     </div>
-                    <div id="import-log-result" class="muted" style="font-size: 12px;"></div>
                 </div>
             </div>
 
+            <!-- Attacking Ranges (WHOIS Prefix) -->
             <div class="card">
                 <div class="feed-header">
-                    <h2>Attacking ranges</h2>
-                    <span class="badge-live">WHOIS PREFIX</span>
+                    <div style="display: flex; align-items: center; gap: 8px;">
+                        <h2>Attacking Network Ranges</h2>
+                        <span class="badge-live">WHOIS PREFIX</span>
+                    </div>
                 </div>
                 <div class="table-container">
                     <table>
                         <thead>
                             <tr>
-                                <th>Range</th>
-                                <th>Org</th>
+                                <th>Network CIDR</th>
+                                <th>Organisation / ASN</th>
                                 <th class="col-num">Hits</th>
-                                <th class="col-num">IPs</th>
-                                <th>Host</th>
-                                <th>Latest path</th>
+                                <th class="col-num">Distinct IPs</th>
+                                <th>Targeted Host</th>
+                                <th>Latest Probed Path</th>
                             </tr>
                         </thead>
                         <tbody id="range-rows">
-                            <tr><td colspan="6" style="text-align:center; color: var(--text-secondary); padding: 20px;">No network ranges yet.</td></tr>
+                            <tr><td colspan="6" style="text-align:center; color: var(--text-muted); padding: 20px;">No network ranges recorded yet.</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -233,28 +666,38 @@
     </div>
 
     <script>
+        let rawEvents = [];
+
         function updateStats() {
             fetch('/api/stats')
                 .then(r => r.json())
                 .then(data => {
-                    document.getElementById('stat-total').innerText = data.total_attacks || 0;
-                    document.getElementById('stat-blocked').innerText = data.blocked_ips_count || 0;
+                    document.getElementById('stat-total').innerText = (data.total_attacks || 0).toLocaleString();
+                    document.getElementById('stat-blocked').innerText = (data.blocked_ips_count || 0).toLocaleString();
                     renderRouterBlocks(data.router_blocks);
                     
                     // Top Paths
                     const pathsDiv = document.getElementById('top-paths-list');
                     if (data.top_paths && Object.keys(data.top_paths).length > 0) {
                         pathsDiv.innerHTML = Object.entries(data.top_paths)
-                            .map(([k, v]) => `<div class="list-item"><span class="list-item-title">${escapeHtml(k)}</span><span class="list-item-count">${v}</span></div>`)
-                            .join('');
+                            .map(([k, v]) => `
+                                <div class="list-item">
+                                    <span class="list-item-title">${escapeHtml(k)}</span>
+                                    <span class="list-item-count">${v}</span>
+                                </div>
+                            `).join('');
                     }
 
                     // Top IPs
                     const ipsDiv = document.getElementById('top-ips-list');
                     if (data.top_ips && Object.keys(data.top_ips).length > 0) {
                         ipsDiv.innerHTML = Object.entries(data.top_ips)
-                            .map(([k, v]) => `<div class="list-item"><span class="list-item-title">${escapeHtml(k)}</span><button class="btn btn-danger" style="padding:2px 6px; font-size:10px;" onclick="unblockIP('${k}')">Unblock</button></div>`)
-                            .join('');
+                            .map(([k, v]) => `
+                                <div class="list-item">
+                                    <span class="list-item-title" style="font-weight:600;">${escapeHtml(k)}</span>
+                                    <button class="btn btn-danger" onclick="unblockIP('${k}')">Unblock</button>
+                                </div>
+                            `).join('');
                     }
                 }).catch(e => console.error(e));
         }
@@ -262,8 +705,21 @@
         function markMikroTikOffline(message) {
             const ind = document.getElementById('mt-indicator');
             const txt = document.getElementById('mt-status-text');
+            const banner = document.getElementById('error-banner');
+
             if (ind) ind.classList.add('offline');
-            if (txt) txt.innerText = message || 'MikroTik Offline';
+            if (txt) txt.innerText = 'MikroTik Offline';
+
+            if (banner) {
+                banner.style.display = 'block';
+                let formatted = escapeHtml(message || 'Connection failed.');
+                if (formatted.includes('handshake failure') || formatted.includes('TLS handshake')) {
+                    formatted = `<strong>TLS Handshake Failed:</strong> MikroTik rejected the TLS connection.<br>` +
+                        `• If your router REST service is running plaintext HTTP on port <strong>8480</strong> (the <code>www</code> service), update <code>"mikrotik_port": 8480</code> and <code>"mikrotik_use_ssl": false</code> in <code>/etc/msuite-honeypot/config.json</code>.<br>` +
+                        `• If connecting via HTTPS on port <strong>4843</strong> (the <code>www-ssl</code> service), ensure an SSL certificate is assigned on the router: <code>/ip service set www-ssl certificate=router-cert</code>.`;
+                }
+                banner.innerHTML = formatted;
+            }
         }
 
         function checkMikroTik() {
@@ -274,21 +730,25 @@
                 .then(data => {
                     const ind = document.getElementById('mt-indicator');
                     const txt = document.getElementById('mt-status-text');
+                    const banner = document.getElementById('error-banner');
+
                     if (data.connected === true) {
                         ind.classList.remove('offline');
-                        txt.innerText = 'MikroTik Connected (' + data.host + ')';
-                        document.getElementById('mt-model').innerText = (data.resource && data.resource.board) ? data.resource.board : 'RouterOS Connected';
+                        txt.innerText = 'Connected (' + data.host + ')';
+                        if (banner) banner.style.display = 'none';
+
+                        document.getElementById('mt-model').innerText = (data.resource && (data.resource.board || data.resource['board-name'])) ? (data.resource.board || data.resource['board-name']) : 'RouterOS';
                         if (data.resource) {
                             document.getElementById('mt-details').innerText = `Uptime: ${data.resource.uptime || '--'} | CPU: ${data.resource['cpu-load'] || '0'}%`;
                         }
                     } else {
                         const port = data.port ? 'www :' + data.port + ' ' : 'www ';
-                        markMikroTikOffline('MikroTik Offline: ' + (data.error || (port + 'is not answering')));
+                        markMikroTikOffline(data.error || (port + 'is not answering'));
                     }
                     if (data.list_name) document.getElementById('stat-list').innerText = data.list_name;
-                    if (data.timeout) document.getElementById('stat-timeout').innerText = 'Timeout: ' + data.timeout + ' drop';
+                    if (data.timeout) document.getElementById('stat-timeout').innerText = 'Timeout: ' + data.timeout + ' drop in prerouting';
                 }).catch(() => {
-                    markMikroTikOffline('MikroTik Offline: www is not answering');
+                    markMikroTikOffline('MikroTik Offline: REST endpoint not answering');
                 }).finally(() => clearTimeout(timer));
         }
 
@@ -309,7 +769,7 @@
                     body: JSON.stringify({text: text})
                 });
             }
-            result.innerText = 'Importing once...';
+            result.innerText = 'Processing log...';
             req.then(r => r.json().then(res => ({ok: r.ok, res: res})).catch(() => ({ok: false, res: {}}))).then(({ok, res}) => {
                 if (!ok) {
                     result.innerText = 'Import failed: ' + ((res && res.error) || 'the log was not accepted');
@@ -317,7 +777,6 @@
                 }
                 const ips = (res.ips || []).join(', ');
                 result.innerText = 'Imported ' + (res.imported || 0) +
-                    ', failed ' + (res.failed || 0) +
                     ', skipped LAN ' + (res.skipped_local || 0) +
                     ', own ' + (res.skipped_own || 0) +
                     ', normal ' + (res.skipped_normal || 0) +
@@ -329,35 +788,59 @@
             });
         }
 
-        function prependAttackRow(ev) {
-            const tbody = document.getElementById('attack-rows');
-            if (tbody.children.length === 1 && tbody.children[0].children.length === 1) {
-                tbody.innerHTML = '';
-            }
-
-            const tr = document.createElement('tr');
+        function renderAttackRowHtml(ev) {
             const timeStr = new Date(ev.timestamp).toLocaleTimeString();
-            const actionTag = ev.blocked 
-                ? '<span class="tag tag-blocked">NULLROUTED</span>' 
-                : '<span class="tag tag-whitelisted">WHITELISTED</span>';
-            const methodClass = ev.method === 'POST' ? 'method-post' : 'method-get';
-
-            const agent = ev.user_agent || 'Unknown';
-            tr.innerHTML = `
-                <td class="muted nowrap">${timeStr}</td>
-                <td class="mono"><strong>${escapeHtml(ev.client_ip)}</strong></td>
-                <td>${ownerCell(ev)}</td>
-                <td class="nowrap"><span class="${methodClass}">${escapeHtml(ev.method)}</span></td>
-                <td class="mono host">${hostCell(ev.host)}</td>
-                <td class="mono path">${escapeHtml(ev.path)}</td>
-                <td class="nowrap">${actionTag}</td>
-                <td class="ua" title="${escapeHtml(agent)}">${escapeHtml(agent)}</td>
-            `;
-
-            tbody.insertBefore(tr, tbody.firstChild);
-            if (tbody.children.length > 100) {
-                tbody.removeChild(tbody.lastChild);
+            let actionTag = '';
+            if (ev.blocked) {
+                actionTag = '<span class="tag tag-blocked">NULLROUTED</span>';
+            } else if (ev.reason && ev.reason.includes('Strike')) {
+                actionTag = `<span class="tag tag-blocked" style="background:rgba(245,158,11,0.1); color:#fbbf24; border-color:rgba(245,158,11,0.25);">${escapeHtml(ev.reason)}</span>`;
+            } else {
+                actionTag = '<span class="tag tag-whitelisted">WHITELISTED</span>';
             }
+
+            const methodClass = ev.method === 'POST' ? 'method-post' : 'method-get';
+            const agent = ev.user_agent || 'Unknown';
+
+            return `
+                <tr>
+                    <td class="muted nowrap">${timeStr}</td>
+                    <td class="mono"><strong>${escapeHtml(ev.client_ip)}</strong></td>
+                    <td>${ownerCell(ev)}</td>
+                    <td class="nowrap"><span class="${methodClass}">${escapeHtml(ev.method)}</span></td>
+                    <td class="mono host">${hostCell(ev.host)}</td>
+                    <td class="mono path">${escapeHtml(ev.path)}</td>
+                    <td class="nowrap">${actionTag}</td>
+                    <td class="ua" title="${escapeHtml(agent)}">${escapeHtml(agent)}</td>
+                </tr>
+            `;
+        }
+
+        function prependAttackRow(ev) {
+            rawEvents.unshift(ev);
+            if (rawEvents.length > 200) rawEvents.pop();
+            applyFilter();
+        }
+
+        function applyFilter() {
+            const query = (document.getElementById('filter-input').value || '').toLowerCase().trim();
+            const tbody = document.getElementById('attack-rows');
+
+            const filtered = rawEvents.filter(ev => {
+                if (!query) return true;
+                return (ev.client_ip && ev.client_ip.toLowerCase().includes(query)) ||
+                       (ev.path && ev.path.toLowerCase().includes(query)) ||
+                       (ev.host && ev.host.toLowerCase().includes(query)) ||
+                       (ev.owner && ev.owner.toLowerCase().includes(query)) ||
+                       (ev.method && ev.method.toLowerCase().includes(query));
+            });
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color: var(--text-muted); padding: 30px;">${query ? 'No events matching filter query.' : 'Listening for incoming probes from Nginx...'}</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(renderAttackRowHtml).join('');
         }
 
         function renderRouterBlocks(blocks) {
@@ -369,8 +852,13 @@
             }
             el.innerHTML = blocks.map(block => {
                 const ip = block.address || '';
-                const timeout = block.timeout ? '<div style="color: var(--text-secondary); font-size: 11px;">' + escapeHtml(block.timeout) + '</div>' : '';
-                return '<div class="list-item"><span class="list-item-title"><strong>' + escapeHtml(ip) + '</strong>' + timeout + '</span><button class="btn btn-danger" style="padding:2px 6px; font-size:10px;" onclick="unblockIP(\'' + escapeHtml(ip) + '\')">Unblock</button></div>';
+                const timeout = block.timeout ? '<div style="color: var(--text-muted); font-size: 11px;">' + escapeHtml(block.timeout) + '</div>' : '';
+                return `
+                    <div class="list-item">
+                        <span class="list-item-title"><strong>${escapeHtml(ip)}</strong>${timeout}</span>
+                        <button class="btn btn-danger" onclick="unblockIP('${escapeHtml(ip)}')">Unblock</button>
+                    </div>
+                `;
             }).join('');
         }
 
@@ -388,10 +876,10 @@
             let html = '';
             if (name) {
                 const label = ev.country ? name + ' (' + ev.country + ')' : name;
-                html += '<div>' + escapeHtml(label) + '</div>';
+                html += '<div style="color: var(--text-heading); font-weight: 500;">' + escapeHtml(label) + '</div>';
             }
             if (ptr) {
-                html += '<div style="color: var(--text-secondary); font-size: 11px;">' + escapeHtml(ptr) + '</div>';
+                html += '<div style="color: var(--text-muted); font-size: 11px;">' + escapeHtml(ptr) + '</div>';
             }
             return html;
         }
@@ -402,19 +890,21 @@
                 .then(rows => {
                     const body = document.getElementById('range-rows');
                     if (!rows || rows.length === 0) {
-                        body.innerHTML = '<tr><td colspan="6" style="text-align:center; color: var(--text-secondary); padding: 20px;">No network ranges yet.</td></tr>';
+                        body.innerHTML = '<tr><td colspan="6" style="text-align:center; color: var(--text-muted); padding: 20px;">No network ranges recorded yet.</td></tr>';
                         return;
                     }
                     body.innerHTML = rows.map(row => {
                         const asn = row.asn ? '<div class="muted" style="font-size: 11px;">' + escapeHtml(row.asn) + '</div>' : '';
-                        return '<tr>' +
-                            '<td class="mono">' + escapeHtml(row.cidr) + '</td>' +
-                            '<td>' + escapeHtml(row.org || '') + asn + '</td>' +
-                            '<td class="col-num">' + (row.hits || 0) + '</td>' +
-                            '<td class="col-num">' + (row.ip_count || 0) + '</td>' +
-                            '<td class="mono host">' + hostCell(row.latest_host) + '</td>' +
-                            '<td class="mono path">' + escapeHtml(row.latest_path || '') + '</td>' +
-                            '</tr>';
+                        return `
+                            <tr>
+                                <td class="mono"><strong>${escapeHtml(row.cidr)}</strong></td>
+                                <td>${escapeHtml(row.org || '')}${asn}</td>
+                                <td class="col-num">${(row.hits || 0).toLocaleString()}</td>
+                                <td class="col-num">${(row.ip_count || 0).toLocaleString()}</td>
+                                <td class="mono host">${hostCell(row.latest_host)}</td>
+                                <td class="mono path">${escapeHtml(row.latest_path || '')}</td>
+                            </tr>
+                        `;
                     }).join('');
                 }).catch(e => console.error(e));
         }
@@ -454,7 +944,6 @@
             return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
         }
 
-        // Setup SSE for Live Feed
         function startSSE() {
             const es = new EventSource('/api/stream');
             es.onmessage = function(e) {
@@ -470,7 +959,7 @@
             };
         }
 
-        // Init
+        // Initialize
         updateStats();
         loadRanges();
         checkMikroTik();
@@ -479,14 +968,13 @@
         setInterval(checkMikroTik, 30000);
         startSSE();
 
-        // Load initial recent attacks
+        // Initial attack feed
         fetch('/api/events?limit=50')
             .then(r => r.json())
             .then(events => {
                 if (events && events.length > 0) {
-                    const tbody = document.getElementById('attack-rows');
-                    tbody.innerHTML = '';
-                    events.reverse().forEach(ev => prependAttackRow(ev));
+                    rawEvents = events;
+                    applyFilter();
                 }
             });
     </script>

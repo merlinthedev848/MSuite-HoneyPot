@@ -10,7 +10,7 @@ services:
       - "8080:8080" # Honeypot ingress for Nginx
       - "8081:8081" # Web Dashboard
     environment:
-      - MIKROTIK_HOST=192.168.88.1
+      - MIKROTIK_HOST=10.0.0.1
       - MIKROTIK_PORT=8480
       - MIKROTIK_USER=admin
       - MIKROTIK_PASS=YourMikroTikPasswordHere

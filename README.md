@@ -68,6 +68,15 @@ curl -fsSL -H "Authorization: Bearer msk_Y5bHTl6j3k1bDMxqvtk_d9uGLpIv77Emxzh1nC4
   --timeout "7d"
 ```
 
+### 🔄 Updating MSuite-HoneyPot
+To update the honeypot binary to the latest version from Nexus at any time, run:
+
+```bash
+msuite-honeypot update
+```
+
+This downloads the latest binary from MSuite Nexus, validates it, atomically replaces `/usr/local/bin/msuite-honeypot`, and restarts the OpenRC / Systemd service.
+
 ---
 
 ## 🛡️ Step 1: MikroTik Firewall Rule (Run Once)

@@ -44,20 +44,22 @@
 
 ---
 
-## ⚡ Single-Command Quick Install
+## ⚡ Single-Command Quick Install (via MSuite Nexus)
 
 ### Method A: Single Command Interactive / Automated Install
-Run this single command on your **Proxmox host**, **Alpine LXC**, or **Debian/Ubuntu VM**:
+Run this command on your **Proxmox host**, **Alpine LXC**, or **Debian/Ubuntu VM** using MSuite Nexus:
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/merlinthedev848/MSuite-HoneyPot/main/install.sh | bash
+curl -fsSL -H "Authorization: Bearer msk_Y5bHTl6j3k1bDMxqvtk_d9uGLpIv77Emxzh1nC4U8VA" \
+  "https://nexus.chriskendall.media/v1/repos/merlinthedev848/MSuite-HoneyPot/raw/install.sh?ref=main" | bash
 ```
 
 > **Proxmox VE Auto-Detection:** If run directly on your Proxmox VE host, the installer will ask if you want it to **automatically provision a dedicated Alpine LXC container** (ID auto-assigned, 128MB RAM, 1GB disk, OpenRC service auto-configured) with **zero manual steps**!
 
 #### Or Non-Interactive (with flags):
 ```bash
-curl -sSL https://raw.githubusercontent.com/merlinthedev848/MSuite-HoneyPot/main/install.sh | bash -s -- \
+curl -fsSL -H "Authorization: Bearer msk_Y5bHTl6j3k1bDMxqvtk_d9uGLpIv77Emxzh1nC4U8VA" \
+  "https://nexus.chriskendall.media/v1/repos/merlinthedev848/MSuite-HoneyPot/raw/install.sh?ref=main" | bash -s -- \
   --mikrotik 10.0.0.1 \
   --port 8480 \
   --user admin \

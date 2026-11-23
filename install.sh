@@ -367,7 +367,12 @@ fetch_url() {
     local url=$1 dest=$2
     local tmp magic
     tmp=$(mktemp)
-    if ! curl -fL --http1.1 -sS -H "Authorization: Bearer ${MSUITE_NEXUS_KEY}" "$url" -o "$tmp" < /dev/null; then
+    if ! curl -fL --http1.1 -sS \
+        -H "Authorization: Bearer ${MSUITE_NEXUS_KEY}" \
+        -H "X-MSuite-Service: MSuite-HoneyPot" \
+        -H "X-MSuite-Host: $(hostname 2>/dev/null || echo unknown)" \
+        -H "X-MSuite-Version: ${MSUITE_NEXUS_REF}" \
+        "$url" -o "$tmp" < /dev/null; then
         rm -f "$tmp"
         return 1
     fi

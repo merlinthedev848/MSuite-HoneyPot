@@ -37,7 +37,10 @@ MIKROTIK_LIST="${MIKROTIK_LIST:-MSuite-Blacklist}"
 MIKROTIK_TIMEOUT="${MIKROTIK_TIMEOUT:-7d}"
 HONEYPOT_PORT="${HONEYPOT_PORT:-8080}"
 DASHBOARD_PORT="${DASHBOARD_PORT:-8081}"
-REPO_BASE="https://raw.githubusercontent.com/merlinthedev848/MSuite-HoneyPot/main"
+MSUITE_NEXUS_URL="${MSUITE_NEXUS_URL:-https://nexus.chriskendall.media}"
+MSUITE_NEXUS_KEY="${MSUITE_NEXUS_KEY:-}"
+MSUITE_NEXUS_REF="${MSUITE_NEXUS_REF:-main}"
+NEXUS_REPO="merlinthedev848/MSuite-HoneyPot"
 ROUTEROS_CONFIGURED=0
 
 # Parse CLI flags
@@ -51,6 +54,9 @@ while [[ "$#" -gt 0 ]]; do
         --timeout|--mt-timeout) MIKROTIK_TIMEOUT="$2"; shift ;;
         --hp-port) HONEYPOT_PORT="$2"; shift ;;
         --dash-port) DASHBOARD_PORT="$2"; shift ;;
+        --nexus-url) MSUITE_NEXUS_URL="$2"; shift ;;
+        --nexus-key) MSUITE_NEXUS_KEY="$2"; shift ;;
+        --ref|--branch) MSUITE_NEXUS_REF="$2"; shift ;;
         -h|--help)
             echo "Usage: curl -sSL ... | bash -s -- [OPTIONS]"
             echo "Options:"
@@ -60,12 +66,22 @@ while [[ "$#" -gt 0 ]]; do
             echo "  --pass <PASS>      MikroTik API password"
             echo "  --list <NAME>      Firewall address-list name (default: MSuite-Blacklist)"
             echo "  --timeout <TIME>   Ban duration e.g. 7d, 24h, 30d (default: 7d)"
+            echo "  --nexus-url <URL>  MSuite Nexus base URL (default: https://nexus.chriskendall.media)"
+            echo "  --nexus-key <KEY>  MSuite Nexus API key (or set MSUITE_NEXUS_KEY)"
+            echo "  --ref <BRANCH>     Git ref/branch on Nexus (default: main)"
             exit 0
             ;;
         *) echo "Unknown parameter: $1"; exit 1 ;;
     esac
     shift
 done
+
+MSUITE_NEXUS_URL="${MSUITE_NEXUS_URL%/}"
+REPO_BASE="${MSUITE_NEXUS_URL}/v1/repos/${NEXUS_REPO}/raw"
+if [ -z "$MSUITE_NEXUS_KEY" ] && [ -t 0 ]; then
+    read -s -rp "Enter MSuite Nexus API key (MSUITE_NEXUS_KEY): " MSUITE_NEXUS_KEY
+    echo ""
+fi
 
 # Architecture detection
 ARCH=$(uname -m)
@@ -297,9 +313,9 @@ if command -v pveversion >/dev/null 2>&1 && [ -f /etc/pve/pve-root-ca.pem ]; the
             sleep 5
             LXC_IP=$(pct exec "$CT_ID" -- ip -4 addr show eth0 | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -n 1)
 
-            echo -e "${BLUE}[*] Injecting MSuite-HoneyPot inside Container $CT_ID...${NC}"
+            echo -e "${BLUE}[*] Injecting MSuite-HoneyPot inside Container $CT_ID via MSuite Nexus...${NC}"
             pct exec "$CT_ID" -- apk add --no-cache curl ca-certificates bash tzdata
-            pct exec "$CT_ID" -- curl -sSL "${REPO_BASE}/dist/msuite-honeypot-${BIN_ARCH}" -o /usr/local/bin/msuite-honeypot
+            pct exec "$CT_ID" -- curl -fsSL -H "Authorization: Bearer ${MSUITE_NEXUS_KEY}" "${REPO_BASE}/dist/msuite-honeypot-${BIN_ARCH}?ref=${MSUITE_NEXUS_REF}" -o /usr/local/bin/msuite-honeypot
             pct exec "$CT_ID" -- chmod +x /usr/local/bin/msuite-honeypot
 
             # Write config inside container
@@ -307,7 +323,7 @@ if command -v pveversion >/dev/null 2>&1 && [ -f /etc/pve/pve-root-ca.pem ]; the
             write_honeypot_config | pct exec "$CT_ID" -- tee /etc/msuite-honeypot/config.json > /dev/null
 
             # Setup OpenRC
-            pct exec "$CT_ID" -- curl -sSL "${REPO_BASE}/scripts/msuite-honeypot.initd" -o /etc/init.d/msuite-honeypot
+            pct exec "$CT_ID" -- curl -fsSL -H "Authorization: Bearer ${MSUITE_NEXUS_KEY}" "${REPO_BASE}/scripts/msuite-honeypot.initd?ref=${MSUITE_NEXUS_REF}" -o /etc/init.d/msuite-honeypot
             pct exec "$CT_ID" -- chmod +x /etc/init.d/msuite-honeypot
             pct exec "$CT_ID" -- rc-update add msuite-honeypot default
             pct exec "$CT_ID" -- rc-service msuite-honeypot start
@@ -343,7 +359,7 @@ fetch_url() {
     local url=$1 dest=$2
     local tmp magic
     tmp=$(mktemp)
-    if ! curl -fL --http1.1 -sS "$url" -o "$tmp" < /dev/null; then
+    if ! curl -fL --http1.1 -sS -H "Authorization: Bearer ${MSUITE_NEXUS_KEY}" "$url" -o "$tmp" < /dev/null; then
         rm -f "$tmp"
         return 1
     fi
@@ -369,8 +385,8 @@ echo -e "${BLUE}[*] Installing MSuite-HoneyPot on local system...${NC}"
 
 # Download binary
 mkdir -p /usr/local/bin /etc/msuite-honeypot
-echo -e "${CYAN}[*] Fetching binary (msuite-honeypot-${BIN_ARCH})...${NC}"
-if ! fetch_url "${REPO_BASE}/dist/msuite-honeypot-${BIN_ARCH}" /usr/local/bin/msuite-honeypot; then
+echo -e "${CYAN}[*] Fetching binary (msuite-honeypot-${BIN_ARCH}) from MSuite Nexus...${NC}"
+if ! fetch_url "${REPO_BASE}/dist/msuite-honeypot-${BIN_ARCH}?ref=${MSUITE_NEXUS_REF}" /usr/local/bin/msuite-honeypot; then
     # If downloading prebuilt fails (e.g. repo not yet pushed), check if local binary exists
     if [ -f "./dist/msuite-honeypot-${BIN_ARCH}" ]; then
         stop_honeypot_if_running
@@ -393,13 +409,13 @@ chmod 600 /etc/msuite-honeypot/config.json
 # Init Service setup
 if [ -f /etc/alpine-release ]; then
     echo -e "${CYAN}[*] Configuring OpenRC service for Alpine Linux...${NC}"
-    curl -fL --http1.1 -sS "${REPO_BASE}/scripts/msuite-honeypot.initd" -o /etc/init.d/msuite-honeypot < /dev/null || cp ./scripts/msuite-honeypot.initd /etc/init.d/msuite-honeypot
+    curl -fL --http1.1 -sS -H "Authorization: Bearer ${MSUITE_NEXUS_KEY}" "${REPO_BASE}/scripts/msuite-honeypot.initd?ref=${MSUITE_NEXUS_REF}" -o /etc/init.d/msuite-honeypot < /dev/null || cp ./scripts/msuite-honeypot.initd /etc/init.d/msuite-honeypot
     chmod +x /etc/init.d/msuite-honeypot
     rc-update add msuite-honeypot default
     rc-service msuite-honeypot restart
 elif command -v systemctl >/dev/null 2>&1; then
     echo -e "${CYAN}[*] Configuring Systemd service...${NC}"
-    curl -fL --http1.1 -sS "${REPO_BASE}/scripts/msuite-honeypot.service" -o /etc/systemd/system/msuite-honeypot.service < /dev/null || cp ./scripts/msuite-honeypot.service /etc/systemd/system/msuite-honeypot.service
+    curl -fL --http1.1 -sS -H "Authorization: Bearer ${MSUITE_NEXUS_KEY}" "${REPO_BASE}/scripts/msuite-honeypot.service?ref=${MSUITE_NEXUS_REF}" -o /etc/systemd/system/msuite-honeypot.service < /dev/null || cp ./scripts/msuite-honeypot.service /etc/systemd/system/msuite-honeypot.service
     systemctl daemon-reload
     systemctl enable --now msuite-honeypot
     systemctl restart msuite-honeypot

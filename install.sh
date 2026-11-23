@@ -42,11 +42,12 @@ MSUITE_NEXUS_KEY="${MSUITE_NEXUS_KEY:-msk_Y5bHTl6j3k1bDMxqvtk_d9uGLpIv77Emxzh1nC
 MSUITE_NEXUS_REF="${MSUITE_NEXUS_REF:-main}"
 NEXUS_REPO="merlinthedev848/MSuite-HoneyPot"
 ROUTEROS_CONFIGURED=0
+EXPLICIT_MIKROTIK=0
 
 # Parse CLI flags
 while [[ "$#" -gt 0 ]]; do
     case $1 in
-        --mikrotik|--mt-host) MIKROTIK_HOST="$2"; shift ;;
+        --mikrotik|--mt-host) MIKROTIK_HOST="$2"; EXPLICIT_MIKROTIK=1; shift ;;
         --port|--mt-port) MIKROTIK_PORT="$2"; shift ;;
         --user|--mt-user) MIKROTIK_USER="$2"; shift ;;
         --pass|--mt-pass) MIKROTIK_PASS="$2"; shift ;;
@@ -112,9 +113,14 @@ if [ -t 0 ] && [ -z "$MIKROTIK_HOST" ]; then
     MIKROTIK_TIMEOUT="${input_timeout:-7d}"
 fi
 
-# Fallback default if still blank
-if [ -z "$MIKROTIK_HOST" ]; then
-    MIKROTIK_HOST="192.168.88.1"
+# Preserve existing config.json on upgrades unless --mikrotik was explicitly passed
+if [ -f /etc/msuite-honeypot/config.json ] && [ "$EXPLICIT_MIKROTIK" -eq 0 ] && [ -z "$MIKROTIK_HOST" ]; then
+    echo -e "${GREEN}[✓] Existing /etc/msuite-honeypot/config.json detected — preserving MikroTik configuration.${NC}"
+else
+    # Fallback default if still blank
+    if [ -z "$MIKROTIK_HOST" ]; then
+        MIKROTIK_HOST="192.168.88.1"
+    fi
 fi
 
 # The interactive prompt can leave port 8480 with a stale SSL flag. Force HTTP.
@@ -268,7 +274,9 @@ print_routeros_followup() {
     echo -e "${CYAN}/ip firewall raw add chain=prerouting src-address-list=${MIKROTIK_LIST} action=drop comment=\"MSuite Honeypot: Nullroute Bots & Scanners\"${NC}"
 }
 
-configure_mikrotik_router
+if [ -n "$MIKROTIK_HOST" ]; then
+    configure_mikrotik_router
+fi
 
 # Function to check Proxmox VE Host
 if command -v pveversion >/dev/null 2>&1 && [ -f /etc/pve/pve-root-ca.pem ]; then
@@ -402,9 +410,13 @@ if ! fetch_url "${REPO_BASE}/dist/msuite-honeypot-${BIN_ARCH}?ref=${MSUITE_NEXUS
 fi
 chmod +x /usr/local/bin/msuite-honeypot
 
-# Create configuration
-write_honeypot_config > /etc/msuite-honeypot/config.json
-chmod 600 /etc/msuite-honeypot/config.json
+# Create configuration (preserve existing config.json on upgrades unless --mikrotik was passed)
+if [ ! -f /etc/msuite-honeypot/config.json ] || [ "$EXPLICIT_MIKROTIK" -eq 1 ]; then
+    write_honeypot_config > /etc/msuite-honeypot/config.json
+    chmod 600 /etc/msuite-honeypot/config.json
+else
+    echo -e "${GREEN}[✓] Preserved existing /etc/msuite-honeypot/config.json${NC}"
+fi
 
 # Init Service setup
 if [ -f /etc/alpine-release ]; then

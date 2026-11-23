@@ -17,6 +17,7 @@ import (
 	"github.com/merlinthedev848/msuite-honeypot/internal/mikrotik"
 	"github.com/merlinthedev848/msuite-honeypot/internal/nginxlog"
 	"github.com/merlinthedev848/msuite-honeypot/internal/store"
+	"github.com/merlinthedev848/msuite-honeypot/internal/updater"
 	"github.com/merlinthedev848/msuite-honeypot/internal/web"
 )
 
@@ -34,6 +35,19 @@ const Banner = `
 `
 
 func main() {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "update", "-update", "--update":
+			if err := updater.RunUpdate(); err != nil {
+				log.Fatalf("[Update Error] %v", err)
+			}
+			return
+		case "version", "-version", "--version", "-v":
+			fmt.Println("MSuite-HoneyPot version 1.2.0 (Nexus: " + updater.DefaultNexusRef + ")")
+			return
+		}
+	}
+
 	fmt.Print(Banner)
 
 	cfg, err := config.LoadConfig()

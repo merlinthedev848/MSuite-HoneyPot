@@ -58,38 +58,42 @@ func NewEngine(cfg *config.Config, mt *mikrotik.Client, st *store.Store, names *
 }
 
 // ExtractClientIP extracts the real external client IP from reverse proxy headers
+// only when the direct peer (RemoteAddr) is a configured trusted proxy.
 func (e *Engine) ExtractClientIP(r *http.Request) string {
-	// 1. CF-Connecting-IP (if Cloudflare proxy)
-	if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
-		if ip := net.ParseIP(cf); ip != nil {
-			return cf
-		}
-	}
-
-	// 2. X-Real-IP
-	if xr := strings.TrimSpace(r.Header.Get("X-Real-IP")); xr != "" {
-		if ip := net.ParseIP(xr); ip != nil {
-			return xr
-		}
-	}
-
-	// 3. X-Forwarded-For (can be comma-separated: client, proxy1, proxy2)
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		parts := strings.Split(xff, ",")
-		for _, p := range parts {
-			trimmed := strings.TrimSpace(p)
-			ip := net.ParseIP(trimmed)
-			if ip != nil {
-				// We want the client IP (first public IP or leftmost non-private IP)
-				if !e.cfg.IsWhitelisted(ip) {
-					return trimmed
-				}
+	remoteIP := remoteAddrIP(r.RemoteAddr)
+	if e.isTrustedProxy(remoteIP) {
+		// 1. CF-Connecting-IP (if Cloudflare proxy)
+		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+			if ip := net.ParseIP(cf); ip != nil {
+				return cf
 			}
 		}
-		// If all were private or only 1 exists:
-		first := strings.TrimSpace(parts[0])
-		if net.ParseIP(first) != nil {
-			return first
+
+		// 2. X-Real-IP
+		if xr := strings.TrimSpace(r.Header.Get("X-Real-IP")); xr != "" {
+			if ip := net.ParseIP(xr); ip != nil {
+				return xr
+			}
+		}
+
+		// 3. X-Forwarded-For (can be comma-separated: client, proxy1, proxy2)
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			for _, p := range parts {
+				trimmed := strings.TrimSpace(p)
+				ip := net.ParseIP(trimmed)
+				if ip != nil {
+					// We want the client IP (first public IP or leftmost non-private IP)
+					if !e.cfg.IsWhitelisted(ip) {
+						return trimmed
+					}
+				}
+			}
+			// If all were private or only 1 exists:
+			first := strings.TrimSpace(parts[0])
+			if net.ParseIP(first) != nil {
+				return first
+			}
 		}
 	}
 
@@ -99,6 +103,26 @@ func (e *Engine) ExtractClientIP(r *http.Request) string {
 		return host
 	}
 	return r.RemoteAddr
+}
+
+func remoteAddrIP(remoteAddr string) net.IP {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	return net.ParseIP(strings.Trim(strings.TrimSpace(host), "[]"))
+}
+
+func (e *Engine) isTrustedProxy(ip net.IP) bool {
+	if ip == nil || e.cfg == nil {
+		return false
+	}
+	for _, netw := range e.cfg.ParsedProxies {
+		if netw != nil && netw.Contains(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 // RequestedHost is the HTTP Host header: the name the scanner requested.
@@ -188,26 +212,28 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Save attack event to store
-	e.store.AddEvent(store.AttackEvent{
-		Timestamp: time.Now(),
-		ClientIP:  clientIP,
-		Method:    method,
-		Host:      host,
-		Path:      path,
-		Query:     r.URL.RawQuery,
-		UserAgent: ua,
-		Headers:   hdrs,
-		Payload:   payload,
-		Blocked:   blocked,
-		Reason:    reason,
-		Owner:     owner,
-		PTR:       ptrName,
-		Org:       org,
-		NetName:   netName,
-		Country:   country,
-		CIDR:      cidr,
-		ASN:       asn,
-	})
+	if e.store != nil {
+		e.store.AddEvent(store.AttackEvent{
+			Timestamp: time.Now(),
+			ClientIP:  clientIP,
+			Method:    method,
+			Host:      host,
+			Path:      path,
+			Query:     r.URL.RawQuery,
+			UserAgent: ua,
+			Headers:   hdrs,
+			Payload:   payload,
+			Blocked:   blocked,
+			Reason:    reason,
+			Owner:     owner,
+			PTR:       ptrName,
+			Org:       org,
+			NetName:   netName,
+			Country:   country,
+			CIDR:      cidr,
+			ASN:       asn,
+		})
+	}
 
 	e.considerPrefix(cidr, isWhitelisted)
 	if e.report != nil && !isWhitelisted && parsedIP != nil && clientIP != "" {
@@ -216,7 +242,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Tarpit delay if configured
-	if e.cfg.TarpitDelay > 0 {
+	if e.cfg != nil && e.cfg.TarpitDelay > 0 {
 		time.Sleep(e.cfg.TarpitDelay)
 	}
 

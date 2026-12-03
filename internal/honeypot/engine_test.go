@@ -66,3 +66,26 @@ func TestServeHTTPKeepsHitWhenHostMissing(t *testing.T) {
 		t.Fatalf("fallback hit = %+v", events[1])
 	}
 }
+
+func TestExtractClientIPRequiresTrustedProxy(t *testing.T) {
+	_, trusted, _ := net.ParseCIDR("10.0.0.0/8")
+	cfg := &config.Config{
+		ParsedProxies: []*net.IPNet{trusted},
+	}
+	eng := NewEngine(cfg, nil, store.NewStore(4), nil)
+
+	untrustedReq := httptest.NewRequest(http.MethodGet, "/.env", nil)
+	untrustedReq.RemoteAddr = "203.0.113.50:12345"
+	untrustedReq.Header.Set("CF-Connecting-IP", "8.8.8.8")
+	untrustedReq.Header.Set("X-Real-IP", "1.1.1.1")
+	if got := eng.ExtractClientIP(untrustedReq); got != "203.0.113.50" {
+		t.Fatalf("untrusted proxy header was trusted: got %q, want 203.0.113.50", got)
+	}
+
+	trustedReq := httptest.NewRequest(http.MethodGet, "/.env", nil)
+	trustedReq.RemoteAddr = "10.0.0.2:44321"
+	trustedReq.Header.Set("X-Real-IP", "198.51.100.77")
+	if got := eng.ExtractClientIP(trustedReq); got != "198.51.100.77" {
+		t.Fatalf("trusted proxy header was ignored: got %q, want 198.51.100.77", got)
+	}
+}

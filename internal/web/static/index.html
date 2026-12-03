@@ -556,7 +556,7 @@
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
                         </svg>
-                        <input type="text" id="filter-input" placeholder="Filter by IP, path, host..." oninput="applyFilter()">
+                        <input type="text" id="filter-input" aria-label="Filter attack events" placeholder="Filter by IP, path, host..." oninput="applyFilter()">
                     </div>
                 </div>
                 <div class="table-container">
@@ -587,7 +587,7 @@
                     <div class="card-title">Manual Nullroute</div>
                     <p class="panel-note">Add an IP directly to the MikroTik address list</p>
                     <div class="manual-block-box">
-                        <input type="text" id="manual-ip-input" placeholder="e.g. 198.51.100.25">
+                        <input type="text" id="manual-ip-input" aria-label="IP address to block" placeholder="e.g. 198.51.100.25">
                         <button class="btn" onclick="manualBlock()">Block IP</button>
                     </div>
                 </div>
@@ -627,9 +627,9 @@
                 </div>
                 <p class="panel-note">Perform a single batch pass over pasted or uploaded access log lines to backfill threats.</p>
                 <div class="import-box">
-                    <textarea id="import-log-text" rows="3" placeholder="Paste access.log lines here..."></textarea>
+                    <textarea id="import-log-text" aria-label="Nginx access log lines" rows="3" placeholder="Paste access.log lines here..."></textarea>
                     <div class="import-actions">
-                        <input type="file" id="import-log-file" accept=".log,text/plain">
+                        <input type="file" id="import-log-file" aria-label="Upload Nginx access log file" accept=".log,text/plain">
                         <button class="btn" onclick="importLog()">Process Log</button>
                         <div id="import-log-result" class="muted" style="font-size: 12px;"></div>
                     </div>
@@ -695,7 +695,7 @@
                             .map(([k, v]) => `
                                 <div class="list-item">
                                     <span class="list-item-title" style="font-weight:600;">${escapeHtml(k)}</span>
-                                    <button class="btn btn-danger" onclick="unblockIP('${k}')">Unblock</button>
+                                    <button class="btn btn-danger" onclick="unblockIP('${escapeHtml(k)}')">Unblock</button>
                                 </div>
                             `).join('');
                     }
@@ -933,7 +933,11 @@
                 method: 'POST',
                 headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({ip: ip})
-            }).then(r => r.json()).then(res => {
+            }).then(r => r.json().then(res => ({ok: r.ok, res: res})).catch(() => ({ok: false, res: {}}))).then(({ok, res}) => {
+                if (!ok || !res || res.error || res.status !== 'unblocked') {
+                    alert('Could not unblock ' + ip + ': ' + ((res && res.error) || 'request failed'));
+                    return;
+                }
                 alert('IP ' + ip + ' unblocked!');
                 updateStats();
             }).catch(e => alert('Error: ' + e));
@@ -944,8 +948,14 @@
             return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
         }
 
+        let activeES = null;
         function startSSE() {
+            if (activeES) {
+                activeES.close();
+                activeES = null;
+            }
             const es = new EventSource('/api/stream');
+            activeES = es;
             es.onmessage = function(e) {
                 try {
                     const ev = JSON.parse(e.data);
@@ -955,6 +965,10 @@
                 } catch(err) {}
             };
             es.onerror = function() {
+                es.close();
+                if (activeES === es) {
+                    activeES = null;
+                }
                 setTimeout(startSSE, 3000);
             };
         }

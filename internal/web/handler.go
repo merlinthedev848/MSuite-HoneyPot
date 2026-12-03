@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/merlinthedev848/msuite-honeypot/internal/config"
 	"github.com/merlinthedev848/msuite-honeypot/internal/mikrotik"
@@ -108,19 +110,32 @@ func (h *DashboardHandler) handleStream(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
+	// Clear the server's WriteTimeout for this long-lived SSE stream.
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+
 	ch := h.store.Subscribe()
 	defer h.store.Unsubscribe(ch)
 
 	notify := r.Context().Done()
+	keepalive := time.NewTicker(25 * time.Second)
+	defer keepalive.Stop()
 
 	for {
 		select {
 		case <-notify:
 			return
+		case <-keepalive.C:
+			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
 		case ev := <-ch:
 			data, err := json.Marshal(ev)
 			if err == nil {
-				fmt.Fprintf(w, "data: %s\n\n", string(data))
+				if _, err := fmt.Fprintf(w, "data: %s\n\n", string(data)); err != nil {
+					return
+				}
 				flusher.Flush()
 			}
 		}
@@ -198,6 +213,20 @@ type manualBlockReq struct {
 	Reason string `json:"reason"`
 }
 
+func validTargetIPOrCIDR(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", false
+	}
+	if ip := net.ParseIP(s); ip != nil {
+		return ip.String(), true
+	}
+	if _, network, err := net.ParseCIDR(s); err == nil && network != nil {
+		return network.String(), true
+	}
+	return "", false
+}
+
 func (h *DashboardHandler) handleBlock(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -210,12 +239,20 @@ func (h *DashboardHandler) handleBlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	reason := req.Reason
+	ip, ok := validTargetIPOrCIDR(req.IP)
+	if !ok {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid IP address or CIDR"})
+		return
+	}
+
+	reason := strings.TrimSpace(req.Reason)
 	if reason == "" {
 		reason = "Manual block from dashboard"
 	}
 
-	err := h.mtClient.BlockIP(req.IP, reason)
+	err := h.mtClient.BlockIP(ip, reason)
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -225,7 +262,7 @@ func (h *DashboardHandler) handleBlock(w http.ResponseWriter, r *http.Request) {
 
 	_ = json.NewEncoder(w).Encode(map[string]string{
 		"status": "blocked",
-		"ip":     req.IP,
+		"ip":     ip,
 		"list":   h.cfg.MikroTikList,
 	})
 }
@@ -242,7 +279,15 @@ func (h *DashboardHandler) handleUnblock(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	err := h.mtClient.UnblockIP(req.IP)
+	ip, ok := validTargetIPOrCIDR(req.IP)
+	if !ok {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid IP address or CIDR"})
+		return
+	}
+
+	err := h.mtClient.UnblockIP(ip)
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -250,5 +295,5 @@ func (h *DashboardHandler) handleUnblock(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	_ = json.NewEncoder(w).Encode(map[string]string{"status": "unblocked", "ip": req.IP})
+	_ = json.NewEncoder(w).Encode(map[string]string{"status": "unblocked", "ip": ip})
 }

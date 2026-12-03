@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -217,7 +218,8 @@ func (c *Client) UnblockIP(ip string) error {
 		return nil
 	}
 
-	path := fmt.Sprintf("/ip/firewall/address-list?list=%s&address=%s", c.cfg.MikroTikList, ip)
+	path := fmt.Sprintf("/ip/firewall/address-list?list=%s&address=%s",
+		url.QueryEscape(c.cfg.MikroTikList), url.QueryEscape(ip))
 	resp, respBody, err := c.do(http.MethodGet, path, nil)
 	if err != nil {
 		return err
@@ -234,12 +236,12 @@ func (c *Client) UnblockIP(ip string) error {
 		if id == "" {
 			continue
 		}
-		delResp, _, err := c.do(http.MethodDelete, "/ip/firewall/address-list/"+id, nil)
+		delResp, delBody, err := c.do(http.MethodDelete, "/ip/firewall/address-list/"+url.PathEscape(id), nil)
 		if err != nil {
 			return err
 		}
 		if delResp.StatusCode != http.StatusOK && delResp.StatusCode != http.StatusNoContent {
-			continue
+			return fmt.Errorf("mikrotik delete error (HTTP %d): %s", delResp.StatusCode, strings.TrimSpace(string(delBody)))
 		}
 	}
 
@@ -255,7 +257,7 @@ func (c *Client) ListBlocked() ([]AddressListEntry, error) {
 		return nil, nil
 	}
 
-	path := fmt.Sprintf("/ip/firewall/address-list?list=%s", c.cfg.MikroTikList)
+	path := fmt.Sprintf("/ip/firewall/address-list?list=%s", url.QueryEscape(c.cfg.MikroTikList))
 	resp, respBody, err := c.do(http.MethodGet, path, nil)
 	if err != nil {
 		return nil, err
@@ -343,8 +345,16 @@ func (c *Client) doWith(client *http.Client, method, path string, body []byte) (
 }
 
 func (c *Client) remember(ip string) {
+	now := time.Now()
 	c.cacheLock.Lock()
-	c.blockedIPs[ip] = time.Now()
+	if len(c.blockedIPs) > 5000 {
+		for k, t := range c.blockedIPs {
+			if now.Sub(t) >= time.Hour {
+				delete(c.blockedIPs, k)
+			}
+		}
+	}
+	c.blockedIPs[ip] = now
 	c.cacheLock.Unlock()
 }
 

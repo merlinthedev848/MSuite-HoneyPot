@@ -72,3 +72,24 @@ func TestImportLogFromPaste(t *testing.T) {
 		t.Fatalf("feed = %+v", events)
 	}
 }
+
+func TestBlockAndUnblockRejectInvalidIP(t *testing.T) {
+	cfg := &config.Config{MikroTikEnabled: false}
+	h := NewDashboardHandler(cfg, store.NewStore(4), mikrotik.NewClient(cfg))
+
+	for _, endpoint := range []string{"/api/block", "/api/unblock"} {
+		for _, payload := range []string{`{"ip":""}`, `{"ip":"not-an-ip"}`} {
+			req := httptest.NewRequest(http.MethodPost, endpoint, strings.NewReader(payload))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			if endpoint == "/api/block" {
+				h.handleBlock(rec, req)
+			} else {
+				h.handleUnblock(rec, req)
+			}
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("%s with %s returned %d, want 400", endpoint, payload, rec.Code)
+			}
+		}
+	}
+}

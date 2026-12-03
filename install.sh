@@ -325,7 +325,6 @@ if command -v pveversion >/dev/null 2>&1 && [ -f /etc/pve/pve-root-ca.pem ]; the
             pct exec "$CT_ID" -- apk add --no-cache curl ca-certificates bash tzdata
             pct exec "$CT_ID" -- curl -fsSL -H "Authorization: Bearer ${MSUITE_NEXUS_KEY}" "${REPO_BASE}/dist/msuite-honeypot-${BIN_ARCH}?ref=${MSUITE_NEXUS_REF}" -o /usr/local/bin/msuite-honeypot
             pct exec "$CT_ID" -- chmod +x /usr/local/bin/msuite-honeypot
-ln -sf /usr/local/bin/msuite-honeypot /usr/local/bin/msuite-honeypot-update
             pct exec "$CT_ID" -- ln -sf /usr/local/bin/msuite-honeypot /usr/local/bin/msuite-honeypot-update
 
             # Write config inside container

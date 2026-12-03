@@ -141,8 +141,12 @@ func LoadConfig() (*Config, error) {
 
 	if path != "" {
 		data, err := os.ReadFile(path)
-		if err == nil {
-			_ = json.Unmarshal(data, cfg)
+		if err != nil {
+			if *configFile != "" {
+				return nil, err
+			}
+		} else if err := json.Unmarshal(data, cfg); err != nil {
+			return nil, err
 		}
 	}
 
@@ -294,6 +298,9 @@ func (c *Config) RangeMinIPs() int {
 func (c *Config) IsWhitelisted(ip net.IP) bool {
 	if ip == nil {
 		return true
+	}
+	if c == nil {
+		return false
 	}
 	for _, netw := range c.ParsedWhitelist {
 		if netw.Contains(ip) {

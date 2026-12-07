@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/merlinthedev848/msuite-honeypot/internal/abuseipdb"
@@ -31,6 +32,8 @@ type Engine struct {
 	attrib   *attrib.Cache
 	lookup   func(string) attrib.Info
 	report   ipReporter
+	strikeMu sync.Mutex
+	strikes  map[string][]time.Time
 }
 
 func NewEngine(cfg *config.Config, mt *mikrotik.Client, st *store.Store, names *attrib.Cache) *Engine {
@@ -42,6 +45,7 @@ func NewEngine(cfg *config.Config, mt *mikrotik.Client, st *store.Store, names *
 		mtClient: mt,
 		store:    st,
 		attrib:   names,
+		strikes:  make(map[string][]time.Time),
 	}
 	e.lookup = func(ip string) attrib.Info {
 		if e.attrib == nil {
@@ -179,19 +183,39 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ua := r.UserAgent()
 
 	isWhitelisted := e.cfg.IsWhitelisted(parsedIP)
+	isACME := isACMEChallenge(path)
+	isExploit := isHardExploit(path)
 
 	var blocked bool
 	reason := fmt.Sprintf("%s %s (Host: %s)", method, path, host)
 
-	if !isWhitelisted && clientIP != "" && parsedIP != nil && e.mtClient != nil {
-		// The single address is nullrouted immediately. A prefix is considered
-		// only after the WHOIS lookup, and only once several addresses qualify.
-		err := e.mtClient.BlockIP(clientIP, reason)
-		if err != nil {
-			log.Printf("[MikroTik Error] Could not block %s: %v", clientIP, err)
-			blocked = false
+	if isACME {
+		reason = fmt.Sprintf("ACME Safe-Pass: %s %s (Host: %s)", method, path, host)
+		log.Printf("[ACME Safe] %s requested %s %s - never nullrouted", clientIP, method, path)
+	} else if !isWhitelisted && clientIP != "" && parsedIP != nil && e.mtClient != nil {
+		shouldBlock := isExploit
+		if !shouldBlock {
+			count, limit := e.recordStrike(clientIP)
+			if count >= limit {
+				shouldBlock = true
+				reason = fmt.Sprintf("Strike %d/%d: %s %s (Host: %s)", count, limit, method, path, host)
+			} else {
+				reason = fmt.Sprintf("Strike %d/%d: %s %s (Host: %s)", count, limit, method, path, host)
+			}
 		} else {
-			blocked = true
+			reason = fmt.Sprintf("Exploit Probe: %s %s (Host: %s)", method, path, host)
+		}
+
+		if shouldBlock {
+			// The single address is nullrouted immediately. A prefix is considered
+			// only after the WHOIS lookup, and only once several addresses qualify.
+			err := e.mtClient.BlockIP(clientIP, reason)
+			if err != nil {
+				log.Printf("[MikroTik Error] Could not block %s: %v", clientIP, err)
+				blocked = false
+			} else {
+				blocked = true
+			}
 		}
 	} else if isWhitelisted {
 		log.Printf("[Whitelisted] %s requested %s %s - ignored for ban", clientIP, method, path)
@@ -236,7 +260,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	e.considerPrefix(cidr, isWhitelisted)
-	if e.report != nil && !isWhitelisted && parsedIP != nil && clientIP != "" {
+	if e.report != nil && !isWhitelisted && !isACME && blocked && parsedIP != nil && clientIP != "" {
 		ip := clientIP
 		go e.report.Report(ip)
 	}
@@ -280,4 +304,60 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(fmt.Sprintf(`<html><head><title>404 Not Found</title></head><body><center><h1>404 Not Found</h1></center><hr><center>nginx</center></body></html>`)))
 	}
+}
+
+var hardExploitTokens = []string{
+	".env", ".git", ".svn", ".aws", ".docker", ".vscode", ".htaccess", ".htpasswd",
+	"wp-login", "wp-admin", "wp-config", "xmlrpc.php",
+	"phpmyadmin", "/pma", "boaform", "setup.cgi", "hnap1",
+	"actuator", "/solr", "cgi-bin", "phpunit", "eval-stdin",
+	"shell.php", "etc/passwd", "/../", "%00", "thinkphp",
+	"invokefunction", "autodiscover", "/telescope", "/debug/default",
+}
+
+func isACMEChallenge(path string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(path)), "/.well-known/acme-challenge/")
+}
+
+func isHardExploit(path string) bool {
+	p := strings.ToLower(path)
+	for _, tok := range hardExploitTokens {
+		if strings.Contains(p, tok) {
+			return true
+		}
+	}
+	return false
+}
+
+func (e *Engine) recordStrike(ip string) (int, int) {
+	limit := 3
+	window := 60 * time.Second
+	if e.cfg != nil {
+		limit = e.cfg.StrikeLimit()
+		window = e.cfg.StrikeDuration()
+	}
+	now := time.Now()
+	cutoff := now.Add(-window)
+
+	e.strikeMu.Lock()
+	defer e.strikeMu.Unlock()
+	if e.strikes == nil {
+		e.strikes = make(map[string][]time.Time)
+	}
+	if len(e.strikes) > 4096 {
+		for k, times := range e.strikes {
+			if len(times) == 0 || times[len(times)-1].Before(cutoff) {
+				delete(e.strikes, k)
+			}
+		}
+	}
+	recent := e.strikes[ip][:0]
+	for _, ts := range e.strikes[ip] {
+		if !ts.Before(cutoff) {
+			recent = append(recent, ts)
+		}
+	}
+	recent = append(recent, now)
+	e.strikes[ip] = recent
+	return len(recent), limit
 }

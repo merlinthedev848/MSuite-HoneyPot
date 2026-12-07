@@ -3,670 +3,1790 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MSuite Network Ingress Defender</title>
+    <title>MSuite HoneyPot — Executive NOC Console</title>
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('msuite-noc-theme');
+                if (saved === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) {}
+        })();
+    </script>
     <style>
         :root {
-            --bg-page: #0b0d13;
-            --bg-surface: #12151f;
-            --bg-surface-elevated: #181c2b;
-            --border-subtle: #1e2336;
-            --border-muted: #2a3147;
-            --text-heading: #f8fafc;
-            --text-body: #94a3b8;
+            --bg-canvas: #f4f6fa;
+            --bg-card: #ffffff;
+            --bg-surface-inner: #f8fafc;
+            --bg-hover: #f1f5f9;
+            --border-subtle: #e2e8f0;
+            --border-strong: #cbd5e1;
+            --text-heading: #0f172a;
+            --text-body: #334155;
             --text-muted: #64748b;
-            --accent-primary: #3b82f6;
-            --accent-primary-hover: #2563eb;
-            --status-success: #10b981;
-            --status-danger: #f43f5e;
-            --status-warning: #f59e0b;
-            --status-info: #0ea5e9;
-            --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            --accent-blue: #2563eb;
+            --accent-blue-bright: #3b82f6;
+            --accent-emerald: #10b981;
+            --accent-amber: #f59e0b;
+            --accent-indigo: #6366f1;
+            --accent-rose: #e11d48;
+            --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
+            --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+        }
+
+        html[data-theme="dark"] {
+            --bg-canvas: #070b14;
+            --bg-card: #0f172a;
+            --bg-surface-inner: #131f38;
+            --bg-hover: #1a2744;
+            --border-subtle: rgba(148, 163, 184, 0.14);
+            --border-strong: rgba(148, 163, 184, 0.25);
+            --text-heading: #f8fafc;
+            --text-body: #cbd5e1;
+            --text-muted: #94a3b8;
+            --shadow-card: 0 4px 14px rgba(0, 0, 0, 0.35);
         }
 
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body {
-            background-color: var(--bg-page);
+        html, body {
+            height: 100%;
+            background: var(--bg-canvas);
             color: var(--text-body);
             font-family: var(--font-sans);
             font-size: 13px;
             line-height: 1.5;
             -webkit-font-smoothing: antialiased;
-            padding: 24px;
         }
 
-        .container {
-            max-width: 1380px;
-            margin: 0 auto;
-        }
-
-        /* Top Header */
-        header {
+        /* Executive NOC L-Frame Shell */
+        .app-shell {
             display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 16px;
-            padding-bottom: 20px;
-            border-bottom: 1px solid var(--border-subtle);
-            margin-bottom: 22px;
+            min-height: 100vh;
         }
 
-        .brand-area {
+        /* Dark-Obsidian Left Sidebar (250px fixed) */
+        .sidebar {
+            width: 250px;
+            flex: 0 0 250px;
+            background: linear-gradient(180deg, #0b1120 0%, #0f172a 100%);
+            border-right: 1px solid rgba(255, 255, 255, 0.06);
+            color: #cbd5e1;
+            display: flex;
+            flex-direction: column;
+            overflow-x: hidden;
+            position: sticky;
+            top: 0;
+            height: 100vh;
+            z-index: 30;
+        }
+
+        .sidebar-brand {
             display: flex;
             align-items: center;
-            gap: 14px;
+            gap: 12px;
+            padding: 16px 18px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            height: 58px;
         }
 
-        .brand-icon {
-            width: 36px;
-            height: 36px;
-            border-radius: 8px;
-            background: var(--bg-surface-elevated);
-            border: 1px solid var(--border-muted);
+        .brand-tile {
+            width: 34px;
+            height: 34px;
+            border-radius: 9px;
+            background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
             display: flex;
             align-items: center;
             justify-content: center;
-            color: var(--text-heading);
+            color: #ffffff;
             flex: none;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.35);
         }
 
-        .brand-text h1 {
-            font-size: 17px;
-            font-weight: 600;
-            color: var(--text-heading);
+        .brand-meta h1 {
+            font-size: 14px;
+            font-weight: 700;
+            color: #f8fafc;
             letter-spacing: -0.01em;
+            line-height: 1.2;
         }
 
-        .brand-text p {
-            font-size: 12px;
-            color: var(--text-muted);
+        .brand-meta span {
+            display: block;
+            font-size: 11px;
+            color: #94a3b8;
         }
 
-        .status-pill {
+        .sidebar-nav {
+            flex: 1;
+            padding: 14px 12px;
+            overflow-y: auto;
+        }
+
+        .nav-section-label {
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: #64748b;
+            padding: 12px 10px 6px;
+        }
+
+        .nav-section-label:first-child {
+            padding-top: 2px;
+        }
+
+        .nav-item {
+            width: 100%;
+            margin: 2px 0;
+            padding: 9px 12px;
+            border-radius: 8px;
+            border: none;
+            background: transparent;
+            color: #94a3b8;
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 500;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            cursor: pointer;
+            text-align: left;
+            transition: background 0.15s, color 0.15s;
+        }
+
+        .nav-item:hover {
+            background: rgba(255, 255, 255, 0.06);
+            color: #f8fafc;
+        }
+
+        .nav-item.active {
+            background: rgba(59, 130, 246, 0.14);
+            color: #ffffff;
+            box-shadow: inset 3px 0 0 #3b82f6;
+        }
+
+        .nav-item svg {
+            width: 16px;
+            height: 16px;
+            flex: none;
+            opacity: 0.85;
+        }
+
+        .nav-badge {
+            margin-left: auto;
+            font-size: 10px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            padding: 1px 7px;
+            border-radius: 999px;
+            background: rgba(59, 130, 246, 0.2);
+            color: #93c5fd;
+        }
+
+        .sidebar-footer {
+            padding: 12px 16px;
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 11px;
+            color: #94a3b8;
+        }
+
+        .health-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+        }
+
+        .pulse-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #10b981;
+            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+        }
+
+        .version-badge {
+            font-family: var(--font-mono);
+            font-size: 10px;
+            padding: 2px 7px;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.07);
+            color: #cbd5e1;
+        }
+
+        /* Main Area + Obsidian L-Frame Topbar */
+        .main-column {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .topbar {
+            height: 58px;
+            background: linear-gradient(90deg, #0b1120 0%, #0f172a 55%, #111c33 100%);
+            border-bottom: 1px solid rgba(96, 165, 250, 0.18);
+            padding: 0 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            position: sticky;
+            top: 0;
+            z-index: 25;
+        }
+
+        .topbar-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 0;
+        }
+
+        .mobile-menu-btn {
+            display: none;
+            width: 34px;
+            height: 34px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(255, 255, 255, 0.06);
+            color: #f8fafc;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+
+        .breadcrumb {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            white-space: nowrap;
+        }
+
+        .breadcrumb-root {
+            color: #94a3b8;
+            font-weight: 500;
+        }
+
+        .breadcrumb-sep {
+            color: #475569;
+        }
+
+        .breadcrumb-active {
+            color: #f8fafc;
+            font-weight: 600;
+        }
+
+        .topbar-controls {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-shrink: 0;
+        }
+
+        .tb-chip {
+            height: 34px;
+            border-radius: 8px;
             display: inline-flex;
             align-items: center;
             gap: 8px;
+            padding: 0 12px;
             font-size: 12px;
             font-weight: 500;
-            background: var(--bg-surface);
-            padding: 6px 14px;
-            border-radius: 6px;
-            border: 1px solid var(--border-subtle);
-            color: var(--text-heading);
-            flex: none;
+            white-space: nowrap;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(255, 255, 255, 0.06);
+            color: #e2e8f0;
+        }
+
+        .tb-chip.emerald {
+            background: rgba(16, 185, 129, 0.12);
+            border-color: rgba(16, 185, 129, 0.3);
+            color: #a7f3d0;
+        }
+
+        .tb-chip.rose {
+            background: rgba(244, 63, 94, 0.14);
+            border-color: rgba(244, 63, 94, 0.32);
+            color: #fecdd3;
+        }
+
+        .tb-chip.blue {
+            background: rgba(59, 130, 246, 0.14);
+            border-color: rgba(96, 165, 250, 0.3);
+            color: #bfdbfe;
         }
 
         .status-dot {
             width: 8px;
             height: 8px;
             border-radius: 50%;
-            background: var(--status-success);
+            background: #10b981;
             flex: none;
         }
 
         .status-dot.offline {
-            background: var(--status-danger);
+            background: #f43f5e;
         }
 
-        /* Diagnostic / Error Alert Banner */
-        .diagnostic-banner {
-            display: none;
-            background: rgba(244, 63, 94, 0.08);
-            border: 1px solid rgba(244, 63, 94, 0.25);
+        .theme-toggle {
+            width: 34px;
+            height: 34px;
             border-radius: 8px;
-            padding: 12px 16px;
-            margin-bottom: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(255, 255, 255, 0.06);
+            color: #e2e8f0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background 0.15s;
+        }
+
+        .theme-toggle:hover {
+            background: rgba(255, 255, 255, 0.14);
+        }
+
+        .profile-pill {
+            height: 34px;
+            border-radius: 8px;
+            padding: 0 10px 0 6px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            color: #f8fafc;
             font-size: 12px;
-            color: #fecdd3;
-            line-height: 1.6;
+            font-weight: 500;
+            white-space: nowrap;
         }
 
-        .diagnostic-banner strong {
-            color: #ffe4e6;
-        }
-
-        .diagnostic-banner code {
-            font-family: var(--font-mono);
-            background: rgba(0, 0, 0, 0.4);
-            padding: 1px 5px;
-            border-radius: 3px;
+        .avatar-badge {
+            width: 24px;
+            height: 24px;
+            border-radius: 6px;
+            background: linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%);
+            color: #ffffff;
             font-size: 11px;
-            color: #fecdd3;
-        }
-
-        /* Metric KPI Cards */
-        .grid-stats {
-            display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 16px;
-            margin-bottom: 20px;
-        }
-
-        .card {
-            background: var(--bg-surface);
-            border: 1px solid var(--border-subtle);
-            border-radius: 8px;
-            padding: 16px 18px;
-        }
-
-        .stat-card {
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-        }
-
-        .card-title {
-            font-size: 11px;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            color: var(--text-muted);
-            font-weight: 600;
-            margin-bottom: 6px;
-        }
-
-        .card-value {
-            font-size: 24px;
             font-weight: 700;
-            color: var(--text-heading);
-            letter-spacing: -0.02em;
-            font-variant-numeric: tabular-nums;
-        }
-
-        .card-value.danger { color: var(--status-danger); }
-        .card-value.named { font-size: 17px; font-weight: 600; }
-        .card-sub {
-            font-size: 12px;
-            color: var(--text-muted);
-            margin-top: 6px;
-        }
-
-        /* Layout Stack */
-        .stack {
             display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .icon-btn-26 {
+            width: 26px;
+            height: 26px;
+            border-radius: 6px;
+            border: none;
+            background: transparent;
+            color: #94a3b8;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+        }
+
+        .icon-btn-26:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #ffffff;
+        }
+
+        /* Content Canvas */
+        .page-content {
+            padding: 22px 24px 36px;
+            max-width: 1460px;
+            width: 100%;
+            margin: 0 auto;
+        }
+
+        .tab-view {
+            display: none;
             flex-direction: column;
             gap: 20px;
         }
 
-        .feed-header {
+        .tab-view.active {
             display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 12px;
-            padding-bottom: 12px;
-            border-bottom: 1px solid var(--border-subtle);
-            margin-bottom: 14px;
         }
 
-        .feed-header h2 {
-            font-size: 14px;
+        /* Diagnostic Banner */
+        .diagnostic-banner {
+            display: none;
+            background: rgba(244, 63, 94, 0.1);
+            border: 1px solid rgba(244, 63, 94, 0.35);
+            border-radius: 10px;
+            padding: 12px 16px;
+            margin-bottom: 18px;
+            font-size: 12px;
+            color: var(--accent-rose);
+            line-height: 1.6;
+        }
+
+        html[data-theme="dark"] .diagnostic-banner {
+            color: #fecdd3;
+        }
+
+        .diagnostic-banner code {
+            font-family: var(--font-mono);
+            background: rgba(15, 23, 42, 0.12);
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-size: 11px;
+        }
+
+        html[data-theme="dark"] .diagnostic-banner code {
+            background: rgba(0, 0, 0, 0.45);
+            color: #ffe4e6;
+        }
+
+        /* Executive Dark-Obsidian Page Command Hero */
+        .command-hero {
+            position: relative;
+            overflow: hidden;
+            background: linear-gradient(135deg, #0b1120 0%, #162447 52%, #1e293b 100%);
+            border: 1px solid rgba(96, 165, 250, 0.22);
+            border-radius: 14px;
+            padding: 20px 24px;
+            color: #f8fafc;
+            box-shadow: 0 10px 25px rgba(15, 23, 42, 0.16);
+        }
+
+        .command-hero::after {
+            content: "";
+            position: absolute;
+            top: -40px;
+            right: -40px;
+            width: 240px;
+            height: 240px;
+            background: radial-gradient(circle, rgba(59, 130, 246, 0.24) 0%, transparent 70%);
+            pointer-events: none;
+        }
+
+        .hero-row {
+            position: relative;
+            z-index: 1;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+        }
+
+        .hero-eyebrow {
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: #60a5fa;
+            margin-bottom: 4px;
+        }
+
+        .hero-title {
+            font-size: 20px;
+            font-weight: 700;
+            color: #ffffff;
+            letter-spacing: -0.015em;
+        }
+
+        .hero-subtitle {
+            font-size: 13px;
+            color: #cbd5e1;
+            margin-top: 2px;
+        }
+
+        .hero-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .btn-hero-secondary {
+            height: 36px;
+            padding: 0 14px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: rgba(255, 255, 255, 0.09);
+            color: #f8fafc;
+            font-family: inherit;
+            font-size: 12px;
             font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            transition: background 0.15s;
+        }
+
+        .btn-hero-secondary:hover {
+            background: rgba(255, 255, 255, 0.16);
+        }
+
+        .btn-hero-primary {
+            height: 36px;
+            padding: 0 16px;
+            border-radius: 8px;
+            border: none;
+            background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+            color: #ffffff;
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.45);
+        }
+
+        .btn-hero-primary:hover {
+            filter: brightness(1.08);
+        }
+
+        .hero-telemetry-strip {
+            position: relative;
+            z-index: 1;
+            margin-top: 16px;
+            padding-top: 14px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .telemetry-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.07);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            font-size: 11px;
+            color: #cbd5e1;
+        }
+
+        .telemetry-chip strong {
+            color: #ffffff;
+            font-family: var(--font-mono);
+            font-weight: 600;
+        }
+
+        /* Responsive Color-Accented KPI Strip */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+            gap: 16px;
+        }
+
+        .kpi-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-top: 3px solid var(--accent-blue);
+            border-radius: 12px;
+            padding: 16px 18px;
+            box-shadow: var(--shadow-card);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .kpi-card.emerald { border-top-color: var(--accent-emerald); }
+        .kpi-card.amber { border-top-color: var(--accent-amber); }
+        .kpi-card.indigo { border-top-color: var(--accent-indigo); }
+
+        .kpi-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .kpi-label {
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+        }
+
+        .kpi-bubble {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(37, 99, 235, 0.1);
+            color: var(--accent-blue);
+        }
+
+        .kpi-card.emerald .kpi-bubble { background: rgba(16, 185, 129, 0.12); color: var(--accent-emerald); }
+        .kpi-card.amber .kpi-bubble { background: rgba(245, 158, 11, 0.12); color: var(--accent-amber); }
+        .kpi-card.indigo .kpi-bubble { background: rgba(99, 102, 241, 0.12); color: var(--accent-indigo); }
+
+        .kpi-value {
+            font-size: 26px;
+            font-weight: 700;
+            color: var(--text-heading);
+            font-variant-numeric: tabular-nums;
+            letter-spacing: -0.02em;
+            line-height: 1.15;
+        }
+
+        .kpi-value.named {
+            font-size: 18px;
+            font-family: var(--font-mono);
+            word-break: break-word;
+        }
+
+        .kpi-sub {
+            font-size: 11px;
+            color: var(--text-muted);
+        }
+
+        /* Visual Intelligence Row */
+        .intel-row {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 16px;
+        }
+
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            padding: 18px 20px;
+            box-shadow: var(--shadow-card);
+        }
+
+        .card-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 14px;
+            flex-wrap: wrap;
+        }
+
+        .card-title-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .card-header h2 {
+            font-size: 14px;
+            font-weight: 700;
             color: var(--text-heading);
         }
 
         .badge-live {
-            background: rgba(16, 185, 129, 0.1);
-            color: var(--status-success);
-            border: 1px solid rgba(16, 185, 129, 0.2);
             font-size: 10px;
-            padding: 2px 7px;
-            border-radius: 4px;
-            font-weight: 600;
-            letter-spacing: 0.04em;
-            flex: none;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(16, 185, 129, 0.12);
+            color: var(--accent-emerald);
+            border: 1px solid rgba(16, 185, 129, 0.25);
         }
 
-        /* Filter Search Box */
-        .filter-box {
+        .badge-blue {
+            background: rgba(59, 130, 246, 0.12);
+            color: var(--accent-blue);
+            border-color: rgba(59, 130, 246, 0.25);
+        }
+
+        html[data-theme="dark"] .badge-blue { color: #93c5fd; }
+
+        /* Donut + Legend */
+        .donut-wrap {
+            display: flex;
+            align-items: center;
+            gap: 18px;
+        }
+
+        .donut-legend {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .legend-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 12px;
+            padding: 4px 8px;
+            border-radius: 6px;
+            background: var(--bg-surface-inner);
+        }
+
+        .legend-left {
             display: flex;
             align-items: center;
             gap: 8px;
-            background: var(--bg-surface-elevated);
-            border: 1px solid var(--border-muted);
-            border-radius: 6px;
-            padding: 4px 10px;
         }
 
-        .filter-box input {
-            background: transparent;
-            border: none;
-            outline: none;
-            color: var(--text-heading);
+        .dot-swatch {
+            width: 9px;
+            height: 9px;
+            border-radius: 3px;
+        }
+
+        /* Segmented Vector Bar */
+        .seg-bar {
+            height: 10px;
+            border-radius: 999px;
+            background: var(--bg-surface-inner);
+            overflow: hidden;
+            display: flex;
+            margin-bottom: 12px;
+        }
+
+        .seg-part { height: 100%; }
+
+        .vector-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .vector-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
             font-size: 12px;
-            width: 200px;
+            padding: 4px 0;
+            border-bottom: 1px solid var(--border-subtle);
         }
 
-        .filter-box input::placeholder {
-            color: var(--text-muted);
+        .vector-item:last-child { border-bottom: none; }
+
+        /* Sparkline */
+        .sparkline-box {
+            height: 92px;
+            width: 100%;
+            background: var(--bg-surface-inner);
+            border-radius: 8px;
+            padding: 8px;
+            display: flex;
+            align-items: center;
         }
+
+        /* Filter Toolbar (36px single row) */
+        .filter-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .search-wrap {
+            position: relative;
+            flex: 1;
+            min-width: 220px;
+            height: 36px;
+        }
+
+        .search-wrap svg {
+            position: absolute;
+            left: 11px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            pointer-events: none;
+        }
+
+        input[type="text"],
+        input[type="email"],
+        input[type="url"],
+        input[type="number"],
+        input[type="password"],
+        select {
+            height: 38px;
+            width: 100%;
+            border-radius: 8px;
+            border: 1px solid var(--border-strong);
+            background: var(--bg-surface-inner);
+            color: var(--text-heading);
+            font-family: inherit;
+            font-size: 12px;
+            padding: 0 12px;
+            outline: none;
+        }
+
+        .filter-toolbar input[type="text"],
+        .filter-toolbar select {
+            height: 36px;
+        }
+
+        .search-wrap input[type="text"] {
+            padding-left: 32px;
+        }
+
+        select {
+            -webkit-appearance: none;
+            appearance: none;
+            white-space: nowrap;
+            width: auto;
+            min-width: 150px;
+            padding-right: 30px;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 10px center;
+            cursor: pointer;
+        }
+
+        select::picker-icon {
+            display: none;
+        }
+
+        input:focus, select:focus, textarea:focus {
+            border-color: var(--accent-blue-bright);
+        }
+
+        /* Buttons */
+        .btn {
+            height: 36px;
+            padding: 0 14px;
+            border-radius: 8px;
+            border: none;
+            background: var(--accent-blue);
+            color: #ffffff;
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            white-space: nowrap;
+        }
+
+        .btn:hover { filter: brightness(1.08); }
+
+        .btn-secondary {
+            background: var(--bg-surface-inner);
+            color: var(--text-heading);
+            border: 1px solid var(--border-strong);
+        }
+
+        .btn-danger {
+            height: 28px;
+            padding: 0 10px;
+            font-size: 11px;
+            background: rgba(225, 29, 72, 0.1);
+            color: var(--accent-rose);
+            border: 1px solid rgba(225, 29, 72, 0.25);
+        }
+
+        html[data-theme="dark"] .btn-danger { color: #fda4af; }
 
         /* Tables */
-        .table-container {
-            overflow: auto;
-            max-height: 480px;
+        .table-wrap {
+            overflow-x: auto;
+            max-height: 460px;
+            overflow-y: auto;
+            border: 1px solid var(--border-subtle);
+            border-radius: 10px;
         }
 
         table {
             width: 100%;
             border-collapse: collapse;
+            text-align: left;
             font-size: 12px;
         }
 
-        th {
-            text-align: left;
-            padding: 9px 12px;
-            background: var(--bg-surface-elevated);
-            color: var(--text-muted);
+        thead th {
             position: sticky;
             top: 0;
-            z-index: 10;
-            font-weight: 600;
+            background: var(--bg-surface-inner);
+            color: var(--text-muted);
             font-size: 11px;
+            font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: 0.04em;
-            border-bottom: 1px solid var(--border-subtle);
-            white-space: nowrap;
-        }
-
-        td {
+            letter-spacing: 0.05em;
             padding: 10px 12px;
             border-bottom: 1px solid var(--border-subtle);
-            vertical-align: top;
-            color: var(--text-body);
+            white-space: nowrap;
+            z-index: 2;
         }
 
-        tr:hover td {
-            background-color: rgba(255, 255, 255, 0.02);
+        tbody td {
+            padding: 10px 12px;
+            border-bottom: 1px solid var(--border-subtle);
+            vertical-align: middle;
         }
 
-        .col-num { text-align: right; font-variant-numeric: tabular-nums; }
-        .mono { font-family: var(--font-mono); }
-        .path { color: #93c5fd; overflow-wrap: anywhere; }
-        .host { overflow-wrap: anywhere; }
+        tbody tr {
+            cursor: pointer;
+            transition: background 0.1s;
+        }
+
+        tbody tr:hover {
+            background: var(--bg-hover);
+        }
+
+        tbody td[colspan] {
+            text-align: center !important;
+            color: var(--text-muted);
+            padding: 28px 12px;
+            cursor: default;
+        }
+
+        .mono { font-family: var(--font-mono); font-size: 12px; }
         .muted { color: var(--text-muted); }
-        .ua { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 11px; }
         .nowrap { white-space: nowrap; }
+        .col-num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
 
-        /* Chips & Tags */
+        .method-pill {
+            display: inline-block;
+            font-family: var(--font-mono);
+            font-size: 10px;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 5px;
+            background: rgba(59, 130, 246, 0.1);
+            color: var(--accent-blue);
+        }
+
+        .method-pill.post {
+            background: rgba(245, 158, 11, 0.14);
+            color: #d97706;
+        }
+
+        html[data-theme="dark"] .method-pill { color: #93c5fd; }
+        html[data-theme="dark"] .method-pill.post { color: #fbbf24; }
+
         .tag {
             display: inline-flex;
             align-items: center;
-            gap: 4px;
-            padding: 2px 6px;
-            border-radius: 4px;
-            font-size: 11px;
-            font-weight: 500;
-            font-family: var(--font-mono);
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.03em;
             white-space: nowrap;
         }
 
         .tag-blocked {
-            background: rgba(244, 63, 94, 0.1);
-            color: #fb7185;
-            border: 1px solid rgba(244, 63, 94, 0.25);
+            background: rgba(225, 29, 72, 0.12);
+            color: var(--accent-rose);
+            border: 1px solid rgba(225, 29, 72, 0.25);
         }
 
-        .tag-whitelisted {
-            background: rgba(14, 165, 233, 0.1);
-            color: #38bdf8;
-            border: 1px solid rgba(14, 165, 233, 0.25);
+        .tag-strike {
+            background: rgba(245, 158, 11, 0.14);
+            color: #d97706;
+            border: 1px solid rgba(245, 158, 11, 0.3);
         }
 
-        .method-get {
-            color: #60a5fa;
-            font-weight: 600;
-            background: rgba(59, 130, 246, 0.1);
-            padding: 2px 5px;
-            border-radius: 3px;
+        .tag-safe {
+            background: rgba(16, 185, 129, 0.12);
+            color: var(--accent-emerald);
+            border: 1px solid rgba(16, 185, 129, 0.25);
         }
 
-        .method-post {
-            color: #fbbf24;
-            font-weight: 600;
-            background: rgba(245, 158, 11, 0.1);
-            padding: 2px 5px;
-            border-radius: 3px;
+        html[data-theme="dark"] .tag-blocked { color: #fda4af; }
+        html[data-theme="dark"] .tag-strike { color: #fbbf24; }
+
+        .path-cell {
+            max-width: 240px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
         }
 
-        /* Buttons & Forms */
-        .btn {
-            background: var(--accent-primary);
-            color: #fff;
-            border: none;
-            padding: 7px 12px;
-            border-radius: 6px;
-            font-size: 12px;
-            font-weight: 500;
-            cursor: pointer;
-            transition: background 0.15s;
+        .ua-cell {
+            max-width: 200px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: var(--text-muted);
         }
 
-        .btn:hover { background: var(--accent-primary-hover); }
-
-        .btn-danger {
-            background: transparent;
-            border: 1px solid rgba(244, 63, 94, 0.3);
-            color: #fb7185;
-            padding: 2px 7px;
-            border-radius: 4px;
-            font-size: 11px;
-            cursor: pointer;
-            transition: all 0.15s;
-        }
-
-        .btn-danger:hover {
-            background: rgba(244, 63, 94, 0.15);
-        }
-
-        /* Side Grid (4 columns/cards) */
-        .side-grid {
+        /* Side Grid */
+        .two-col {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 16px;
-            align-items: stretch;
         }
 
-        .panel {
+        .panel-list {
             display: flex;
             flex-direction: column;
-            min-height: 220px;
-        }
-
-        .panel-note {
-            font-size: 11px;
-            color: var(--text-muted);
-            margin-top: 2px;
-            margin-bottom: 8px;
-        }
-
-        .panel-body {
-            flex: 1;
-            max-height: 260px;
+            gap: 8px;
+            max-height: 290px;
             overflow-y: auto;
         }
 
         .list-item {
             display: flex;
-            justify-content: space-between;
             align-items: center;
+            justify-content: space-between;
             gap: 10px;
-            padding: 7px 0;
-            border-bottom: 1px solid var(--border-subtle);
-            font-size: 12px;
-        }
-
-        .list-item:last-child {
-            border-bottom: none;
+            padding: 8px 10px;
+            border-radius: 8px;
+            background: var(--bg-surface-inner);
+            border: 1px solid var(--border-subtle);
         }
 
         .list-item-title {
             font-family: var(--font-mono);
-            overflow-wrap: anywhere;
+            font-size: 12px;
+            color: var(--text-heading);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
         }
 
         .list-item-count {
-            background: var(--bg-surface-elevated);
-            border: 1px solid var(--border-subtle);
-            padding: 2px 6px;
-            border-radius: 4px;
-            font-size: 11px;
-            font-weight: 600;
             font-family: var(--font-mono);
-            color: var(--text-muted);
-            flex: none;
+            font-size: 11px;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(59, 130, 246, 0.12);
+            color: var(--accent-blue);
         }
 
-        .manual-block-box {
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            margin-top: auto;
-            padding-top: 10px;
-        }
+        html[data-theme="dark"] .list-item-count { color: #93c5fd; }
 
-        .manual-block-box input {
+        textarea {
             width: 100%;
-            background: var(--bg-surface-elevated);
-            border: 1px solid var(--border-muted);
-            border-radius: 6px;
+            background: var(--bg-surface-inner);
+            border: 1px solid var(--border-strong);
             color: var(--text-heading);
-            padding: 7px 10px;
+            padding: 10px 12px;
+            border-radius: 8px;
             font-size: 12px;
-            font-family: var(--font-mono);
-            outline: none;
-        }
-
-        .manual-block-box input:focus {
-            border-color: var(--accent-primary);
-        }
-
-        .manual-block-box button {
-            width: 100%;
-            background: #e11d48;
-        }
-        .manual-block-box button:hover {
-            background: #be123c;
-        }
-
-        /* Import Nginx Log Card */
-        .import-box {
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            margin-top: 6px;
-        }
-
-        .import-box textarea {
-            width: 100%;
-            background: var(--bg-surface-elevated);
-            border: 1px solid var(--border-muted);
-            color: var(--text-heading);
-            padding: 8px 12px;
-            border-radius: 6px;
-            font-size: 11px;
             font-family: var(--font-mono);
             outline: none;
             resize: vertical;
         }
 
-        .import-box textarea:focus {
-            border-color: var(--accent-primary);
+        .config-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 12px;
         }
 
-        .import-actions {
-            display: flex;
-            gap: 10px;
-            align-items: center;
-            flex-wrap: wrap;
+        .config-kv {
+            padding: 12px 14px;
+            border-radius: 10px;
+            background: var(--bg-surface-inner);
+            border: 1px solid var(--border-subtle);
         }
 
-        .import-actions input[type="file"] {
+        .config-k {
             font-size: 11px;
             color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            margin-bottom: 4px;
         }
 
-        @media (max-width: 1200px) {
-            .side-grid { grid-template-columns: 1fr 1fr; }
-            .grid-stats { grid-template-columns: 1fr 1fr; }
+        .config-v {
+            font-family: var(--font-mono);
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--text-heading);
         }
-        @media (max-width: 720px) {
-            body { padding: 14px; }
-            header { align-items: flex-start; flex-direction: column; }
-            .side-grid, .grid-stats { grid-template-columns: 1fr; }
+
+        /* Zero-Lag Modals (No backdrop-filter) */
+        .modal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.58);
+            z-index: 100;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .modal-backdrop.open {
+            display: flex;
+        }
+
+        .modal-card {
+            contain: layout style;
+            width: 100%;
+            max-width: 620px;
+            background: var(--bg-card);
+            border: 1px solid var(--border-subtle);
+            border-radius: 14px;
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+            overflow: hidden;
+        }
+
+        .modal-head {
+            padding: 16px 20px;
+            background: linear-gradient(135deg, #0b1120 0%, #162447 100%);
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .modal-body {
+            padding: 18px 20px;
+            max-height: 70vh;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .modal-foot {
+            padding: 12px 20px;
+            border-top: 1px solid var(--border-subtle);
+            display: flex;
+            justify-content: flex-end;
+            gap: 10px;
+        }
+
+        pre.code-block {
+            background: var(--bg-surface-inner);
+            border: 1px solid var(--border-subtle);
+            border-radius: 8px;
+            padding: 10px 12px;
+            font-family: var(--font-mono);
+            font-size: 11px;
+            overflow-x: auto;
+            white-space: pre-wrap;
+            word-break: break-all;
+            color: var(--text-heading);
+        }
+
+        /* Toast */
+        .toast-wrap {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 120;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .toast {
+            background: #0f172a;
+            color: #f8fafc;
+            border: 1px solid rgba(96, 165, 250, 0.3);
+            padding: 10px 14px;
+            border-radius: 10px;
+            font-size: 12px;
+            font-weight: 500;
+            box-shadow: 0 10px 24px rgba(0, 0, 0, 0.3);
+        }
+
+        @media (max-width: 1100px) {
+            .intel-row { grid-template-columns: 1fr; }
+            .two-col { grid-template-columns: 1fr; }
+        }
+
+        @media (max-width: 860px) {
+            .sidebar {
+                position: fixed;
+                left: -260px;
+                transition: left 0.2s ease;
+            }
+            .sidebar.open { left: 0; }
+            .mobile-menu-btn { display: inline-flex; }
+            .topbar { padding: 0 14px; }
+            .page-content { padding: 16px 14px 28px; }
         }
     </style>
 </head>
 <body>
-    <div class="container">
-        <!-- Header -->
-        <header>
-            <div class="brand-area">
-                <div class="brand-icon">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <div class="app-shell">
+        <!-- Dark-Obsidian Left Sidebar -->
+        <aside class="sidebar" id="sidebar">
+            <div class="sidebar-brand">
+                <div class="brand-tile">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
                     </svg>
                 </div>
-                <div class="brand-text">
-                    <h1>MSuite Network Ingress Defender</h1>
-                    <p>Automated Honeypot & MikroTik Border Nullrouter</p>
+                <div class="brand-meta">
+                    <h1>MSuite HoneyPot</h1>
+                    <span>Ingress Defender</span>
                 </div>
             </div>
-            <div class="status-pill">
-                <div class="status-dot offline" id="mt-indicator"></div>
-                <span id="mt-status-text">MikroTik Offline</span>
-            </div>
-        </header>
 
-        <!-- Diagnostic / Connection Error Banner -->
-        <div class="diagnostic-banner" id="error-banner"></div>
+            <nav class="sidebar-nav" aria-label="Main navigation">
+                <div class="nav-section-label">Monitoring</div>
+                <button class="nav-item active" data-tab="overview" onclick="switchTab('overview', this)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+                    Overview
+                </button>
+                <button class="nav-item" data-tab="activity" onclick="switchTab('activity', this)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                    Live Activity
+                    <span class="nav-badge" id="nav-event-count">0</span>
+                </button>
 
-        <!-- Metric KPI Cards -->
-        <div class="grid-stats">
-            <div class="card stat-card">
-                <div class="card-title">Attacks Intercepted</div>
-                <div class="card-value" id="stat-total">0</div>
-                <div class="card-sub">Total bot probes & scanning requests</div>
+                <div class="nav-section-label">Mitigation</div>
+                <button class="nav-item" data-tab="nullroutes" onclick="switchTab('nullroutes', this)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+                    Nullroutes & Rules
+                    <span class="nav-badge" id="nav-block-count">0</span>
+                </button>
+                <button class="nav-item" data-tab="ranges" onclick="switchTab('ranges', this)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                    Network Ranges
+                </button>
+
+                <div class="nav-section-label">Operations</div>
+                <button class="nav-item" data-tab="import" onclick="switchTab('import', this)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                    Nginx Log Import
+                </button>
+                <button class="nav-item" data-tab="policy" onclick="switchTab('policy', this)">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                    Policy & Config
+                </button>
+            </nav>
+
+            <div class="sidebar-footer">
+                <span class="health-pill">
+                    <span class="pulse-dot"></span>
+                    <span>Engine Active</span>
+                </span>
+                <span class="version-badge">v1.2.1</span>
             </div>
-            <div class="card stat-card">
-                <div class="card-title">Threat IPs Nullrouted</div>
-                <div class="card-value danger" id="stat-blocked">0</div>
-                <div class="card-sub">Active in MikroTik address list</div>
-            </div>
-            <div class="card stat-card">
-                <div class="card-title">MikroTik Router</div>
-                <div class="card-value named mono" id="mt-model">RouterOS</div>
-                <div class="card-sub" id="mt-details">Uptime: -- | CPU: --%</div>
-            </div>
-            <div class="card stat-card">
-                <div class="card-title">Target List Name</div>
-                <div class="card-value named mono" style="color: #60a5fa;" id="stat-list">MSuite-Blacklist</div>
-                <div class="card-sub" id="stat-timeout">Timeout: 7d drop in prerouting</div>
-            </div>
+        </aside>
+
+        <!-- Main Column -->
+        <div class="main-column">
+            <!-- Executive Obsidian L-Frame Topbar (58px, 34px uniform controls) -->
+            <header class="topbar">
+                <div class="topbar-left">
+                    <button class="mobile-menu-btn" aria-label="Toggle menu" onclick="document.getElementById('sidebar').classList.toggle('open')">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+                    </button>
+                    <div class="breadcrumb">
+                        <span class="breadcrumb-root">MSuite NOC</span>
+                        <span class="breadcrumb-sep">/</span>
+                        <span class="breadcrumb-active" id="breadcrumb-view">Overview</span>
+                    </div>
+                </div>
+
+                <div class="topbar-controls">
+                    <div class="tb-chip rose" id="mt-status-chip">
+                        <span class="status-dot offline" id="mt-indicator"></span>
+                        <span id="mt-status-text">MikroTik Offline</span>
+                    </div>
+                    <div class="tb-chip blue">
+                        <span>List:</span>
+                        <strong class="mono" id="tb-list-name">MSuite-Blacklist</strong>
+                    </div>
+                    <button class="theme-toggle" id="theme-toggle-btn" title="Toggle Daylight / Midnight NOC Theme" onclick="toggleTheme()">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                    </button>
+                    <div class="profile-pill">
+                        <span class="avatar-badge">OP</span>
+                        <span>NOC Admin</span>
+                        <button class="icon-btn-26" title="Refresh Telemetry" onclick="refreshAll()">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+                        </button>
+                    </div>
+                </div>
+            </header>
+
+            <main class="page-content">
+                <div class="diagnostic-banner" id="error-banner"></div>
+
+                <!-- TAB 1: OVERVIEW -->
+                <section class="tab-view active" id="tab-overview">
+                    <div class="command-hero">
+                        <div class="hero-row">
+                            <div>
+                                <div class="hero-eyebrow">Perimeter Defense Telemetry</div>
+                                <div class="hero-title">MSuite Network Ingress Defender</div>
+                                <div class="hero-subtitle">Real-time Nginx trap ingestion, strike-threshold protection, and automated MikroTik prerouting nullroutes.</div>
+                            </div>
+                            <div class="hero-actions">
+                                <button class="btn-hero-secondary" onclick="switchTab('import')">Import Nginx Log</button>
+                                <button class="btn-hero-primary" onclick="switchTab('activity')">Inspect Live Feed</button>
+                            </div>
+                        </div>
+                        <div class="hero-telemetry-strip">
+                            <span class="telemetry-chip">SSE Stream: <strong id="hero-sse-state">CONNECTING</strong></span>
+                            <span class="telemetry-chip">Exploit Policy: <strong>1-Strike Instant Drop</strong></span>
+                            <span class="telemetry-chip">Generic 404 Guard: <strong id="hero-strike-policy">3 Strikes / 60s</strong></span>
+                            <span class="telemetry-chip">ACME Safe-Pass: <strong>Enabled</strong></span>
+                        </div>
+                    </div>
+
+                    <!-- KPI Strip -->
+                    <div class="kpi-grid">
+                        <div class="kpi-card">
+                            <div class="kpi-top">
+                                <span class="kpi-label">Attacks Intercepted</span>
+                                <span class="kpi-bubble">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                                </span>
+                            </div>
+                            <div class="kpi-value" id="stat-total">0</div>
+                            <div class="kpi-sub">Total bot probes & scanning requests</div>
+                        </div>
+
+                        <div class="kpi-card emerald">
+                            <div class="kpi-top">
+                                <span class="kpi-label">Threat IPs Nullrouted</span>
+                                <span class="kpi-bubble">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                                </span>
+                            </div>
+                            <div class="kpi-value" id="stat-blocked">0</div>
+                            <div class="kpi-sub">Active entries in MikroTik address list</div>
+                        </div>
+
+                        <div class="kpi-card amber">
+                            <div class="kpi-top">
+                                <span class="kpi-label">MikroTik Router</span>
+                                <span class="kpi-bubble">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>
+                                </span>
+                            </div>
+                            <div class="kpi-value named" id="mt-model">RouterOS</div>
+                            <div class="kpi-sub" id="mt-details">Uptime: -- | CPU: --%</div>
+                        </div>
+
+                        <div class="kpi-card indigo">
+                            <div class="kpi-top">
+                                <span class="kpi-label">Target List Policy</span>
+                                <span class="kpi-bubble">
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                                </span>
+                            </div>
+                            <div class="kpi-value named" id="stat-list">MSuite-Blacklist</div>
+                            <div class="kpi-sub" id="stat-timeout">Timeout: 7d drop in prerouting</div>
+                        </div>
+                    </div>
+
+                    <!-- Real-Time Visual Intelligence Row -->
+                    <div class="intel-row">
+                        <div class="card">
+                            <div class="card-header">
+                                <div class="card-title-group">
+                                    <h2>Mitigation Breakdown</h2>
+                                </div>
+                                <span class="badge-live badge-blue">LIVE RATIO</span>
+                            </div>
+                            <div class="donut-wrap">
+                                <svg width="96" height="96" viewBox="0 0 100 100" id="donut-svg">
+                                    <circle cx="50" cy="50" r="38" fill="none" stroke="var(--bg-surface-inner)" stroke-width="12"/>
+                                    <circle id="donut-blocked" cx="50" cy="50" r="38" fill="none" stroke="#e11d48" stroke-width="12" stroke-dasharray="0 238.76" transform="rotate(-90 50 50)"/>
+                                    <circle id="donut-strike" cx="50" cy="50" r="38" fill="none" stroke="#f59e0b" stroke-width="12" stroke-dasharray="0 238.76" transform="rotate(-90 50 50)"/>
+                                    <text x="50" y="54" text-anchor="middle" fill="var(--text-heading)" font-size="14" font-weight="700" id="donut-pct">0%</text>
+                                </svg>
+                                <div class="donut-legend">
+                                    <div class="legend-row">
+                                        <span class="legend-left"><span class="dot-swatch" style="background:#e11d48;"></span>Nullrouted</span>
+                                        <strong class="mono" id="leg-blocked">0</strong>
+                                    </div>
+                                    <div class="legend-row">
+                                        <span class="legend-left"><span class="dot-swatch" style="background:#f59e0b;"></span>Strike / Safe</span>
+                                        <strong class="mono" id="leg-strike">0</strong>
+                                    </div>
+                                    <div class="legend-row">
+                                        <span class="legend-left"><span class="dot-swatch" style="background:#10b981;"></span>Whitelisted</span>
+                                        <strong class="mono" id="leg-safe">0</strong>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <div class="card-title-group">
+                                    <h2>Top Targeted Vectors</h2>
+                                </div>
+                                <span class="badge-live">PROBES</span>
+                            </div>
+                            <div class="seg-bar" id="vector-seg-bar"></div>
+                            <div class="vector-list" id="top-paths-overview">
+                                <div class="muted">No vectors recorded yet.</div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <div class="card-title-group">
+                                    <h2>Probe Velocity</h2>
+                                </div>
+                                <span class="badge-live badge-blue">RECENT WINDOW</span>
+                            </div>
+                            <div class="sparkline-box">
+                                <svg id="sparkline-svg" width="100%" height="76" viewBox="0 0 280 76" preserveAspectRatio="none">
+                                    <polyline id="sparkline-line" fill="none" stroke="#3b82f6" stroke-width="2.5" points="0,70 280,70"/>
+                                </svg>
+                            </div>
+                            <div class="kpi-sub" style="margin-top:8px;" id="sparkline-caption">Tracking live event cadence across recent buckets</div>
+                        </div>
+                    </div>
+
+                    <!-- Overview Recent Preview -->
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title-group">
+                                <h2>Recent Intercepted Probes</h2>
+                                <span class="badge-live">LIVE STREAM</span>
+                            </div>
+                            <button class="btn btn-secondary" onclick="switchTab('activity')">Open Full Feed &rarr;</button>
+                        </div>
+                        <div class="table-wrap" style="max-height: 300px;">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Timestamp</th>
+                                        <th>Source IP</th>
+                                        <th>Owner / ASN</th>
+                                        <th>Method</th>
+                                        <th>Target Path</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="overview-rows">
+                                    <tr><td colspan="6">Listening for incoming probes from Nginx...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- TAB 2: LIVE ACTIVITY -->
+                <section class="tab-view" id="tab-activity">
+                    <div class="command-hero">
+                        <div class="hero-row">
+                            <div>
+                                <div class="hero-eyebrow">Real-Time Telemetry Stream</div>
+                                <div class="hero-title">Live Intercepted Activity</div>
+                                <div class="hero-subtitle">Click any row to inspect captured HTTP headers, payload snippets, WHOIS attribution, and PTR records.</div>
+                            </div>
+                            <div class="hero-actions">
+                                <button class="btn-hero-secondary" onclick="refreshAll()">Sync Feed</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title-group">
+                                <h2>Event Stream</h2>
+                                <span class="badge-live">SSE ACTIVE</span>
+                            </div>
+                            <div class="filter-toolbar">
+                                <div class="search-wrap">
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                                    <input type="text" id="filter-input" aria-label="Filter attack events" placeholder="Filter by IP, path, host, owner..." oninput="applyFilter()">
+                                </div>
+                                <select id="filter-action" aria-label="Filter by action" onchange="applyFilter()">
+                                    <option value="all">All Actions</option>
+                                    <option value="blocked">Nullrouted Only</option>
+                                    <option value="strike">Strike / Safe-Pass</option>
+                                    <option value="whitelisted">Whitelisted</option>
+                                </select>
+                                <button class="btn btn-secondary" onclick="clearFilters()">Reset</button>
+                            </div>
+                        </div>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Timestamp</th>
+                                        <th>Source IP</th>
+                                        <th>Owner / ASN</th>
+                                        <th>Method</th>
+                                        <th>Host</th>
+                                        <th>Target Path</th>
+                                        <th>Action Taken</th>
+                                        <th>User-Agent</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="attack-rows">
+                                    <tr><td colspan="8">Listening for incoming probes from Nginx...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- TAB 3: NULLROUTES & RULES -->
+                <section class="tab-view" id="tab-nullroutes">
+                    <div class="command-hero">
+                        <div class="hero-row">
+                            <div>
+                                <div class="hero-eyebrow">RouterOS Address-List Control</div>
+                                <div class="hero-title">Nullroutes & Manual Enforcement</div>
+                                <div class="hero-subtitle">Manage active prerouting drop entries on MikroTik and inspect top attacking vectors and scanning hosts.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="two-col">
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Manual Nullroute</h2>
+                                <span class="badge-live badge-blue">IP OR CIDR</span>
+                            </div>
+                            <p class="muted" style="margin-bottom:12px;">Add an IPv4, IPv6, or CIDR prefix directly to the MikroTik blacklist.</p>
+                            <div style="display:flex; gap:10px;">
+                                <input type="text" id="manual-ip-input" aria-label="IP address to block" placeholder="e.g. 198.51.100.25 or 203.0.113.0/24">
+                                <button class="btn" onclick="manualBlock()">Block Target</button>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Nullrouted on MikroTik</h2>
+                                <span class="badge-live" id="router-blocks-badge">SYNCED</span>
+                            </div>
+                            <div class="panel-list" id="router-blocks">
+                                <div class="muted">Reading router address list...</div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Top Targeted URIs</h2>
+                            </div>
+                            <div class="panel-list" id="top-paths-list">
+                                <div class="muted">No activity logged yet.</div>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Top Scanning IPs</h2>
+                            </div>
+                            <div class="panel-list" id="top-ips-list">
+                                <div class="muted">No addresses recorded yet.</div>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- TAB 4: NETWORK RANGES -->
+                <section class="tab-view" id="tab-ranges">
+                    <div class="command-hero">
+                        <div class="hero-row">
+                            <div>
+                                <div class="hero-eyebrow">WHOIS Prefix Aggregation</div>
+                                <div class="hero-title">Attacking Network Ranges</div>
+                                <div class="hero-subtitle">Prefixes automatically aggregate distinct scanner IPs; ranges >= /24 (/64 IPv6) qualify for CIDR nullrouting once threshold is met.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div class="card-title-group">
+                                <h2>Observed WHOIS Prefixes</h2>
+                                <span class="badge-live badge-blue">AUTO-PROTECTED LAN</span>
+                            </div>
+                        </div>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Network CIDR</th>
+                                        <th>Organisation / ASN</th>
+                                        <th class="col-num">Hits</th>
+                                        <th class="col-num">Distinct IPs</th>
+                                        <th>Targeted Host</th>
+                                        <th>Latest Probed Path</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="range-rows">
+                                    <tr><td colspan="6">No network ranges recorded yet.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- TAB 5: NGINX LOG IMPORT -->
+                <section class="tab-view" id="tab-import">
+                    <div class="command-hero">
+                        <div class="hero-row">
+                            <div>
+                                <div class="hero-eyebrow">Historical Backfill</div>
+                                <div class="hero-title">Import Nginx Access Log</div>
+                                <div class="hero-subtitle">Safely scan combined Nginx access logs for exploit probes while skipping LAN, own IPs, whitelists, and normal traffic.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Batch Log Processor</h2>
+                        </div>
+                        <div style="display:flex; flex-direction:column; gap:12px;">
+                            <textarea id="import-log-text" aria-label="Nginx access log lines" rows="6" placeholder="Paste Nginx combined access.log lines here..."></textarea>
+                            <div style="display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
+                                <input type="file" id="import-log-file" aria-label="Upload Nginx access log file" accept=".log,text/plain">
+                                <button class="btn" onclick="importLog()">Process & Backfill</button>
+                                <span id="import-log-result" class="muted"></span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- TAB 6: POLICY & CONFIG -->
+                <section class="tab-view" id="tab-policy">
+                    <div class="command-hero">
+                        <div class="hero-row">
+                            <div>
+                                <div class="hero-eyebrow">Active Safeguards & Runtime</div>
+                                <div class="hero-title">Policy & Configuration Summary</div>
+                                <div class="hero-subtitle">Read-only view of active protection thresholds and RouterOS integration parameters (secrets redacted).</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <h2>Runtime Parameters</h2>
+                            <span class="badge-live">READ-ONLY</span>
+                        </div>
+                        <div class="config-grid" id="config-summary-grid">
+                            <div class="config-kv"><div class="config-k">Status</div><div class="config-v">Loading...</div></div>
+                        </div>
+                    </div>
+                </section>
+            </main>
         </div>
+    </div>
 
-        <!-- Main Layout Stack -->
-        <div class="stack">
-            <!-- Live Attacks Table -->
-            <div class="card">
-                <div class="feed-header">
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <h2>Live Intercepted Activity</h2>
-                        <span class="badge-live">LIVE STREAM</span>
-                    </div>
-                    <div class="filter-box">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-                        </svg>
-                        <input type="text" id="filter-input" aria-label="Filter attack events" placeholder="Filter by IP, path, host..." oninput="applyFilter()">
-                    </div>
+    <!-- Event Inspector Modal -->
+    <div class="modal-backdrop" id="event-modal" onclick="if(event.target===this) closeEventModal()">
+        <div class="modal-card">
+            <div class="modal-head">
+                <div>
+                    <div style="font-size:10px; text-transform:uppercase; letter-spacing:0.1em; color:#60a5fa;">Probe Forensic Inspector</div>
+                    <div style="font-size:15px; font-weight:700;" id="modal-ip-title">—</div>
                 </div>
-                <div class="table-container">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Timestamp</th>
-                                <th>Source IP</th>
-                                <th>Owner / ASN</th>
-                                <th>Method</th>
-                                <th>Host</th>
-                                <th>Target Path</th>
-                                <th>Action Taken</th>
-                                <th>User-Agent</th>
-                            </tr>
-                        </thead>
-                        <tbody id="attack-rows">
-                            <tr><td colspan="8" style="text-align:center; color: var(--text-muted); padding: 30px;">Listening for incoming probes from Nginx...</td></tr>
-                        </tbody>
-                    </table>
-                </div>
+                <button class="icon-btn-26" onclick="closeEventModal()" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
             </div>
-
-            <!-- Side Intelligence Cards (4 across) -->
-            <div class="side-grid">
-                <!-- Manual Block -->
-                <div class="card panel">
-                    <div class="card-title">Manual Nullroute</div>
-                    <p class="panel-note">Add an IP directly to the MikroTik address list</p>
-                    <div class="manual-block-box">
-                        <input type="text" id="manual-ip-input" aria-label="IP address to block" placeholder="e.g. 198.51.100.25">
-                        <button class="btn" onclick="manualBlock()">Block IP</button>
-                    </div>
-                </div>
-
-                <!-- Top Paths -->
-                <div class="card panel">
-                    <div class="card-title">Top Targeted URIs</div>
-                    <p class="panel-note">Most probed attack vectors</p>
-                    <div class="panel-body" id="top-paths-list">
-                        <div class="muted" style="font-size: 12px;">No activity logged yet.</div>
-                    </div>
-                </div>
-
-                <!-- Active Nullroutes on Router -->
-                <div class="card panel">
-                    <div class="card-title">Nullrouted on MikroTik</div>
-                    <p class="panel-note">Active addresses on the router</p>
-                    <div class="panel-body" id="router-blocks">
-                        <div class="muted" style="font-size: 12px;">Reading router address list...</div>
-                    </div>
-                </div>
-
-                <!-- Top Attacking IPs -->
-                <div class="card panel">
-                    <div class="card-title">Top Scanning IPs</div>
-                    <p class="panel-note">Addresses generating highest volume</p>
-                    <div class="panel-body" id="top-ips-list">
-                        <div class="muted" style="font-size: 12px;">No addresses recorded yet.</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Nginx Log Import -->
-            <div class="card">
-                <div class="feed-header">
-                    <h2>Import Nginx Access Log</h2>
-                </div>
-                <p class="panel-note">Perform a single batch pass over pasted or uploaded access log lines to backfill threats.</p>
-                <div class="import-box">
-                    <textarea id="import-log-text" aria-label="Nginx access log lines" rows="3" placeholder="Paste access.log lines here..."></textarea>
-                    <div class="import-actions">
-                        <input type="file" id="import-log-file" aria-label="Upload Nginx access log file" accept=".log,text/plain">
-                        <button class="btn" onclick="importLog()">Process Log</button>
-                        <div id="import-log-result" class="muted" style="font-size: 12px;"></div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Attacking Ranges (WHOIS Prefix) -->
-            <div class="card">
-                <div class="feed-header">
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <h2>Attacking Network Ranges</h2>
-                        <span class="badge-live">WHOIS PREFIX</span>
-                    </div>
-                </div>
-                <div class="table-container">
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Network CIDR</th>
-                                <th>Organisation / ASN</th>
-                                <th class="col-num">Hits</th>
-                                <th class="col-num">Distinct IPs</th>
-                                <th>Targeted Host</th>
-                                <th>Latest Probed Path</th>
-                            </tr>
-                        </thead>
-                        <tbody id="range-rows">
-                            <tr><td colspan="6" style="text-align:center; color: var(--text-muted); padding: 20px;">No network ranges recorded yet.</td></tr>
-                        </tbody>
-                    </table>
-                </div>
+            <div class="modal-body" id="modal-event-body"></div>
+            <div class="modal-foot">
+                <button class="btn btn-secondary" onclick="closeEventModal()">Close</button>
+                <button class="btn" id="modal-block-btn">Block IP</button>
             </div>
         </div>
     </div>
 
+    <!-- Unblock Confirm Modal -->
+    <div class="modal-backdrop" id="confirm-modal" onclick="if(event.target===this) closeConfirmModal()">
+        <div class="modal-card" style="max-width:440px;">
+            <div class="modal-head">
+                <div style="font-size:14px; font-weight:700;">Confirm RouterOS Unblock</div>
+                <button class="icon-btn-26" onclick="closeConfirmModal()" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+            <div class="modal-body">
+                <p id="confirm-text">Remove this address from the MikroTik blacklist?</p>
+            </div>
+            <div class="modal-foot">
+                <button class="btn btn-secondary" onclick="closeConfirmModal()">Cancel</button>
+                <button class="btn btn-danger" style="height:36px; padding:0 16px;" id="confirm-yes-btn">Unblock Address</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast-wrap" id="toast-wrap"></div>
+
     <script>
         let rawEvents = [];
+        let activeES = null;
+        let pendingUnblockIP = null;
+
+        const tabNames = {
+            overview: 'Overview',
+            activity: 'Live Activity',
+            nullroutes: 'Nullroutes & Rules',
+            ranges: 'Network Ranges',
+            import: 'Nginx Log Import',
+            policy: 'Policy & Config'
+        };
+
+        function switchTab(tabId, btn) {
+            document.querySelectorAll('.tab-view').forEach(el => el.classList.remove('active'));
+            const target = document.getElementById('tab-' + tabId);
+            if (target) target.classList.add('active');
+
+            document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+            const navBtn = btn || document.querySelector('.nav-item[data-tab="' + tabId + '"]');
+            if (navBtn) navBtn.classList.add('active');
+
+            const crumb = document.getElementById('breadcrumb-view');
+            if (crumb) crumb.innerText = tabNames[tabId] || 'Overview';
+
+            document.getElementById('sidebar').classList.remove('open');
+        }
+
+        function toggleTheme() {
+            const root = document.documentElement;
+            const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+            if (next === 'dark') {
+                root.setAttribute('data-theme', 'dark');
+            } else {
+                root.removeAttribute('data-theme');
+            }
+            try { localStorage.setItem('msuite-noc-theme', next); } catch (e) {}
+            showToast(next === 'dark' ? 'Midnight NOC Dark Mode enabled' : 'Daylight Executive Mode enabled');
+        }
+
+        function showToast(msg) {
+            const wrap = document.getElementById('toast-wrap');
+            const el = document.createElement('div');
+            el.className = 'toast';
+            el.innerText = msg;
+            wrap.appendChild(el);
+            setTimeout(() => { el.remove(); }, 3500);
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+        }
+
+        function classifyAction(ev) {
+            if (ev.blocked) return 'blocked';
+            if (ev.reason && (ev.reason.includes('Strike') || ev.reason.includes('ACME'))) return 'strike';
+            return 'whitelisted';
+        }
+
+        function actionBadgeHtml(ev) {
+            const kind = classifyAction(ev);
+            if (kind === 'blocked') return '<span class="tag tag-blocked">NULLROUTED</span>';
+            if (kind === 'strike') {
+                const label = ev.reason && ev.reason.includes('ACME') ? 'ACME SAFE-PASS' : escapeHtml((ev.reason || '').split(':')[0] || 'STRIKE');
+                return '<span class="tag tag-strike">' + label + '</span>';
+            }
+            return '<span class="tag tag-safe">WHITELISTED</span>';
+        }
 
         function updateStats() {
             fetch('/api/stats')
@@ -674,49 +1794,306 @@
                 .then(data => {
                     document.getElementById('stat-total').innerText = (data.total_attacks || 0).toLocaleString();
                     document.getElementById('stat-blocked').innerText = (data.blocked_ips_count || 0).toLocaleString();
+                    document.getElementById('nav-block-count').innerText = (data.blocked_ips_count || 0).toLocaleString();
                     renderRouterBlocks(data.router_blocks);
-                    
-                    // Top Paths
+
                     const pathsDiv = document.getElementById('top-paths-list');
-                    if (data.top_paths && Object.keys(data.top_paths).length > 0) {
-                        pathsDiv.innerHTML = Object.entries(data.top_paths)
-                            .map(([k, v]) => `
-                                <div class="list-item">
-                                    <span class="list-item-title">${escapeHtml(k)}</span>
-                                    <span class="list-item-count">${v}</span>
-                                </div>
-                            `).join('');
+                    const pathsOverview = document.getElementById('top-paths-overview');
+                    const segBar = document.getElementById('vector-seg-bar');
+                    const entries = data.top_paths ? Object.entries(data.top_paths).sort((a, b) => b[1] - a[1]) : [];
+
+                    if (entries.length > 0) {
+                        pathsDiv.innerHTML = entries.map(([k, v]) => `
+                            <div class="list-item">
+                                <span class="list-item-title">${escapeHtml(k)}</span>
+                                <span class="list-item-count">${v}</span>
+                            </div>
+                        `).join('');
+
+                        const top4 = entries.slice(0, 4);
+                        const sumTop = top4.reduce((acc, [, v]) => acc + v, 0) || 1;
+                        const colors = ['#2563eb', '#10b981', '#f59e0b', '#6366f1'];
+                        segBar.innerHTML = top4.map(([, v], idx) =>
+                            `<div class="seg-part" style="width:${((v / sumTop) * 100).toFixed(1)}%; background:${colors[idx]};"></div>`
+                        ).join('');
+                        pathsOverview.innerHTML = top4.map(([k, v], idx) => `
+                            <div class="vector-item">
+                                <span class="mono" style="display:flex; align-items:center; gap:7px; overflow:hidden; text-overflow:ellipsis;">
+                                    <span class="dot-swatch" style="background:${colors[idx]}; flex:none;"></span>
+                                    ${escapeHtml(k)}
+                                </span>
+                                <strong class="mono">${v}</strong>
+                            </div>
+                        `).join('');
                     }
 
-                    // Top IPs
                     const ipsDiv = document.getElementById('top-ips-list');
-                    if (data.top_ips && Object.keys(data.top_ips).length > 0) {
-                        ipsDiv.innerHTML = Object.entries(data.top_ips)
-                            .map(([k, v]) => `
-                                <div class="list-item">
-                                    <span class="list-item-title" style="font-weight:600;">${escapeHtml(k)}</span>
-                                    <button class="btn btn-danger" onclick="unblockIP('${escapeHtml(k)}')">Unblock</button>
-                                </div>
-                            `).join('');
+                    const ipEntries = data.top_ips ? Object.entries(data.top_ips).sort((a, b) => b[1] - a[1]) : [];
+                    if (ipEntries.length > 0) {
+                        ipsDiv.innerHTML = ipEntries.map(([k, v]) => `
+                            <div class="list-item">
+                                <span class="list-item-title"><strong>${escapeHtml(k)}</strong> <span class="muted">(${v})</span></span>
+                                <button class="btn btn-danger" onclick="askUnblock('${escapeHtml(k)}')">Unblock</button>
+                            </div>
+                        `).join('');
                     }
-                }).catch(e => console.error(e));
+                }).catch(() => {});
+        }
+
+        function updateVisualIntel() {
+            let blocked = 0, strike = 0, safe = 0;
+            rawEvents.forEach(ev => {
+                const k = classifyAction(ev);
+                if (k === 'blocked') blocked++;
+                else if (k === 'strike') strike++;
+                else safe++;
+            });
+            const total = rawEvents.length || 1;
+            const circ = 238.76;
+            const bLen = (blocked / total) * circ;
+            const sLen = (strike / total) * circ;
+
+            const dBlocked = document.getElementById('donut-blocked');
+            const dStrike = document.getElementById('donut-strike');
+            if (dBlocked && dStrike) {
+                dBlocked.setAttribute('stroke-dasharray', `${bLen.toFixed(2)} ${circ}`);
+                dStrike.setAttribute('stroke-dasharray', `${sLen.toFixed(2)} ${circ}`);
+                dStrike.setAttribute('stroke-dashoffset', `${(-bLen).toFixed(2)}`);
+                document.getElementById('donut-pct').innerText = Math.round((blocked / total) * 100) + '%';
+            }
+            document.getElementById('leg-blocked').innerText = blocked;
+            document.getElementById('leg-strike').innerText = strike;
+            document.getElementById('leg-safe').innerText = safe;
+
+            // Sparkline across 14 buckets of recent events
+            const bins = new Array(14).fill(0);
+            if (rawEvents.length > 0) {
+                const now = Date.now();
+                const span = 14 * 60 * 1000;
+                rawEvents.forEach(ev => {
+                    const age = now - new Date(ev.timestamp).getTime();
+                    if (age >= 0 && age < span) {
+                        const idx = 13 - Math.min(13, Math.floor((age / span) * 14));
+                        bins[idx]++;
+                    }
+                });
+            }
+            const maxVal = Math.max(1, ...bins);
+            const pts = bins.map((v, i) => {
+                const x = (i / 13) * 280;
+                const y = 68 - (v / maxVal) * 58;
+                return `${x.toFixed(1)},${y.toFixed(1)}`;
+            }).join(' ');
+            const line = document.getElementById('sparkline-line');
+            if (line) line.setAttribute('points', pts);
+        }
+
+        function renderRouterBlocks(blocks) {
+            const el = document.getElementById('router-blocks');
+            if (!el) return;
+            if (!blocks || blocks.length === 0) {
+                el.innerHTML = '<div class="muted">No addresses currently on the MikroTik list.</div>';
+                return;
+            }
+            el.innerHTML = blocks.map(b => {
+                const ip = b.address || '';
+                const timeout = b.timeout ? '<span class="muted" style="font-size:11px; margin-left:6px;">(' + escapeHtml(b.timeout) + ')</span>' : '';
+                return `
+                    <div class="list-item">
+                        <span class="list-item-title"><strong>${escapeHtml(ip)}</strong>${timeout}</span>
+                        <button class="btn btn-danger" onclick="askUnblock('${escapeHtml(ip)}')">Unblock</button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function hostCell(host) {
+            return host ? escapeHtml(host) : '<span class="muted">&mdash;</span>';
+        }
+
+        function ownerCell(ev) {
+            const name = ev.owner || '';
+            const ptr = ev.ptr || '';
+            if (!name && !ptr) return '<span class="muted">&mdash;</span>';
+            let html = '';
+            if (name) {
+                const label = ev.country ? name + ' (' + ev.country + ')' : name;
+                html += '<div style="color:var(--text-heading); font-weight:600;">' + escapeHtml(label) + '</div>';
+            }
+            if (ptr) {
+                html += '<div class="muted" style="font-size:11px;">' + escapeHtml(ptr) + '</div>';
+            }
+            return html;
+        }
+
+        function renderAttackRowHtml(ev, idx) {
+            const timeStr = new Date(ev.timestamp).toLocaleTimeString();
+            const methodClass = ev.method === 'POST' ? 'method-pill post' : 'method-pill';
+            const agent = ev.user_agent || 'Unknown';
+            return `
+                <tr onclick="openEventModal(${idx})">
+                    <td class="muted nowrap">${timeStr}</td>
+                    <td class="mono"><strong>${escapeHtml(ev.client_ip)}</strong></td>
+                    <td>${ownerCell(ev)}</td>
+                    <td class="nowrap"><span class="${methodClass}">${escapeHtml(ev.method)}</span></td>
+                    <td class="mono">${hostCell(ev.host)}</td>
+                    <td class="mono path-cell" title="${escapeHtml(ev.path)}">${escapeHtml(ev.path)}</td>
+                    <td class="nowrap">${actionBadgeHtml(ev)}</td>
+                    <td class="ua-cell" title="${escapeHtml(agent)}">${escapeHtml(agent)}</td>
+                </tr>
+            `;
+        }
+
+        function renderOverviewRows() {
+            const tbody = document.getElementById('overview-rows');
+            if (!tbody) return;
+            const top = rawEvents.slice(0, 8);
+            if (top.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="6">Listening for incoming probes from Nginx...</td></tr>';
+                return;
+            }
+            tbody.innerHTML = top.map((ev, i) => `
+                <tr onclick="openEventModal(${i})">
+                    <td class="muted nowrap">${new Date(ev.timestamp).toLocaleTimeString()}</td>
+                    <td class="mono"><strong>${escapeHtml(ev.client_ip)}</strong></td>
+                    <td>${ownerCell(ev)}</td>
+                    <td class="nowrap"><span class="${ev.method === 'POST' ? 'method-pill post' : 'method-pill'}">${escapeHtml(ev.method)}</span></td>
+                    <td class="mono path-cell">${escapeHtml(ev.path)}</td>
+                    <td class="nowrap">${actionBadgeHtml(ev)}</td>
+                </tr>
+            `).join('');
+        }
+
+        function applyFilter() {
+            const query = (document.getElementById('filter-input').value || '').toLowerCase().trim();
+            const actionFilter = document.getElementById('filter-action').value;
+            const tbody = document.getElementById('attack-rows');
+
+            const indexed = rawEvents.map((ev, idx) => ({ev, idx})).filter(({ev}) => {
+                if (actionFilter !== 'all' && classifyAction(ev) !== actionFilter) return false;
+                if (!query) return true;
+                return (ev.client_ip && ev.client_ip.toLowerCase().includes(query)) ||
+                       (ev.path && ev.path.toLowerCase().includes(query)) ||
+                       (ev.host && ev.host.toLowerCase().includes(query)) ||
+                       (ev.owner && ev.owner.toLowerCase().includes(query)) ||
+                       (ev.method && ev.method.toLowerCase().includes(query));
+            });
+
+            document.getElementById('nav-event-count').innerText = rawEvents.length;
+
+            if (indexed.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="8">${query || actionFilter !== 'all' ? 'No events matching current filter.' : 'Listening for incoming probes from Nginx...'}</td></tr>`;
+                return;
+            }
+            tbody.innerHTML = indexed.map(({ev, idx}) => renderAttackRowHtml(ev, idx)).join('');
+        }
+
+        function clearFilters() {
+            document.getElementById('filter-input').value = '';
+            document.getElementById('filter-action').value = 'all';
+            applyFilter();
+        }
+
+        function prependAttackRow(ev) {
+            rawEvents.unshift(ev);
+            if (rawEvents.length > 200) rawEvents.pop();
+            applyFilter();
+            renderOverviewRows();
+            updateVisualIntel();
+        }
+
+        function openEventModal(idx) {
+            const ev = rawEvents[idx];
+            if (!ev) return;
+            document.getElementById('modal-ip-title').innerText = (ev.client_ip || 'Unknown') + ' — ' + (ev.method || '') + ' ' + (ev.path || '');
+            const hdrs = ev.headers ? JSON.stringify(ev.headers, null, 2) : '{}';
+            document.getElementById('modal-event-body').innerHTML = `
+                <div class="config-grid">
+                    <div class="config-kv"><div class="config-k">Timestamp</div><div class="config-v" style="font-size:12px;">${escapeHtml(new Date(ev.timestamp).toLocaleString())}</div></div>
+                    <div class="config-kv"><div class="config-k">Action</div><div style="margin-top:4px;">${actionBadgeHtml(ev)}</div></div>
+                    <div class="config-kv"><div class="config-k">Owner / Country</div><div class="config-v" style="font-size:12px;">${escapeHtml(ev.owner || 'Unknown')} ${ev.country ? '(' + escapeHtml(ev.country) + ')' : ''}</div></div>
+                    <div class="config-kv"><div class="config-k">CIDR / ASN</div><div class="config-v" style="font-size:12px;">${escapeHtml(ev.cidr || '—')} ${escapeHtml(ev.asn || '')}</div></div>
+                </div>
+                <div><div class="config-k">Reason</div><pre class="code-block">${escapeHtml(ev.reason || '')}</pre></div>
+                <div><div class="config-k">Captured Headers</div><pre class="code-block">${escapeHtml(hdrs)}</pre></div>
+                ${ev.payload ? `<div><div class="config-k">Payload</div><pre class="code-block">${escapeHtml(ev.payload)}</pre></div>` : ''}
+            `;
+            const blockBtn = document.getElementById('modal-block-btn');
+            blockBtn.onclick = () => { closeEventModal(); submitBlock(ev.client_ip, 'Manual inspect block'); };
+            document.getElementById('event-modal').classList.add('open');
+        }
+
+        function closeEventModal() {
+            document.getElementById('event-modal').classList.remove('open');
+        }
+
+        function askUnblock(ip) {
+            pendingUnblockIP = ip;
+            document.getElementById('confirm-text').innerText = 'Remove ' + ip + ' from the MikroTik firewall address-list?';
+            document.getElementById('confirm-modal').classList.add('open');
+        }
+
+        function closeConfirmModal() {
+            pendingUnblockIP = null;
+            document.getElementById('confirm-modal').classList.remove('open');
+        }
+
+        document.getElementById('confirm-yes-btn').onclick = function () {
+            if (!pendingUnblockIP) return;
+            const ip = pendingUnblockIP;
+            closeConfirmModal();
+            fetch('/api/unblock', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ip: ip})
+            }).then(r => r.json().then(res => ({ok: r.ok, res})).catch(() => ({ok: false, res: {}}))).then(({ok, res}) => {
+                if (!ok || !res || res.error || res.status !== 'unblocked') {
+                    showToast('Could not unblock ' + ip + ': ' + ((res && res.error) || 'request failed'));
+                    return;
+                }
+                showToast('Unblocked ' + ip + ' on MikroTik');
+                updateStats();
+            }).catch(e => showToast('Error: ' + e));
+        };
+
+        function submitBlock(ip, reason) {
+            if (!ip) return;
+            fetch('/api/block', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ip: ip, reason: reason || 'Manual Block via Dashboard'})
+            }).then(r => r.json().then(res => ({ok: r.ok, res})).catch(() => ({ok: false, res: {}}))).then(({ok, res}) => {
+                if (!ok || !res || res.error || res.status !== 'blocked') {
+                    showToast('MikroTik did not add ' + ip + ': ' + ((res && res.error) || 'empty response'));
+                    return;
+                }
+                showToast('Nullrouted ' + ip + ' in ' + (res.list || 'MSuite-Blacklist'));
+                document.getElementById('manual-ip-input').value = '';
+                updateStats();
+            }).catch(e => showToast('Error: ' + e));
+        }
+
+        function manualBlock() {
+            const ip = document.getElementById('manual-ip-input').value.trim();
+            submitBlock(ip, 'Manual Block via Dashboard');
         }
 
         function markMikroTikOffline(message) {
             const ind = document.getElementById('mt-indicator');
             const txt = document.getElementById('mt-status-text');
+            const chip = document.getElementById('mt-status-chip');
             const banner = document.getElementById('error-banner');
 
             if (ind) ind.classList.add('offline');
             if (txt) txt.innerText = 'MikroTik Offline';
+            if (chip) { chip.classList.remove('emerald'); chip.classList.add('rose'); }
 
             if (banner) {
                 banner.style.display = 'block';
                 let formatted = escapeHtml(message || 'Connection failed.');
                 if (formatted.includes('handshake failure') || formatted.includes('TLS handshake')) {
-                    formatted = `<strong>TLS Handshake Failed:</strong> MikroTik rejected the TLS connection.<br>` +
-                        `• If your router REST service is running plaintext HTTP on port <strong>8480</strong> (the <code>www</code> service), update <code>"mikrotik_port": 8480</code> and <code>"mikrotik_use_ssl": false</code> in <code>/etc/msuite-honeypot/config.json</code>.<br>` +
-                        `• If connecting via HTTPS on port <strong>4843</strong> (the <code>www-ssl</code> service), ensure an SSL certificate is assigned on the router: <code>/ip service set www-ssl certificate=router-cert</code>.`;
+                    formatted = `<strong>TLS Handshake Failed:</strong> MikroTik rejected the TLS connection. ` +
+                        `Use plaintext HTTP on port <code>8480</code> (<code>"mikrotik_use_ssl": false</code>) or assign a certificate on RouterOS <code>www-ssl</code>.`;
                 }
                 banner.innerHTML = formatted;
             }
@@ -730,13 +2107,14 @@
                 .then(data => {
                     const ind = document.getElementById('mt-indicator');
                     const txt = document.getElementById('mt-status-text');
+                    const chip = document.getElementById('mt-status-chip');
                     const banner = document.getElementById('error-banner');
 
                     if (data.connected === true) {
                         ind.classList.remove('offline');
                         txt.innerText = 'Connected (' + data.host + ')';
+                        if (chip) { chip.classList.remove('rose'); chip.classList.add('emerald'); }
                         if (banner) banner.style.display = 'none';
-
                         document.getElementById('mt-model').innerText = (data.resource && (data.resource.board || data.resource['board-name'])) ? (data.resource.board || data.resource['board-name']) : 'RouterOS';
                         if (data.resource) {
                             document.getElementById('mt-details').innerText = `Uptime: ${data.resource.uptime || '--'} | CPU: ${data.resource['cpu-load'] || '0'}%`;
@@ -745,11 +2123,69 @@
                         const port = data.port ? 'www :' + data.port + ' ' : 'www ';
                         markMikroTikOffline(data.error || (port + 'is not answering'));
                     }
-                    if (data.list_name) document.getElementById('stat-list').innerText = data.list_name;
+                    if (data.list_name) {
+                        document.getElementById('stat-list').innerText = data.list_name;
+                        document.getElementById('tb-list-name').innerText = data.list_name;
+                    }
                     if (data.timeout) document.getElementById('stat-timeout').innerText = 'Timeout: ' + data.timeout + ' drop in prerouting';
                 }).catch(() => {
                     markMikroTikOffline('MikroTik Offline: REST endpoint not answering');
                 }).finally(() => clearTimeout(timer));
+        }
+
+        function loadRanges() {
+            fetch('/api/ranges')
+                .then(r => r.json())
+                .then(rows => {
+                    const body = document.getElementById('range-rows');
+                    if (!rows || rows.length === 0) {
+                        body.innerHTML = '<tr><td colspan="6">No network ranges recorded yet.</td></tr>';
+                        return;
+                    }
+                    body.innerHTML = rows.map(row => {
+                        const asn = row.asn ? '<div class="muted" style="font-size:11px;">' + escapeHtml(row.asn) + '</div>' : '';
+                        return `
+                            <tr>
+                                <td class="mono"><strong>${escapeHtml(row.cidr)}</strong></td>
+                                <td>${escapeHtml(row.org || '')}${asn}</td>
+                                <td class="col-num">${(row.hits || 0).toLocaleString()}</td>
+                                <td class="col-num">${(row.ip_count || 0).toLocaleString()}</td>
+                                <td class="mono">${hostCell(row.latest_host)}</td>
+                                <td class="mono path-cell">${escapeHtml(row.latest_path || '')}</td>
+                            </tr>
+                        `;
+                    }).join('');
+                }).catch(() => {});
+        }
+
+        function loadConfigSummary() {
+            fetch('/api/config/summary')
+                .then(r => r.json())
+                .then(cfg => {
+                    const strikeEl = document.getElementById('hero-strike-policy');
+                    if (strikeEl && cfg.strike_threshold) {
+                        strikeEl.innerText = cfg.strike_threshold + ' Strikes / ' + (cfg.strike_window || '60s');
+                    }
+                    const grid = document.getElementById('config-summary-grid');
+                    if (!grid) return;
+                    const items = [
+                        ['Honeypot Ingress Port', ':' + cfg.listen_port],
+                        ['Dashboard Port', ':' + cfg.dashboard_port],
+                        ['MikroTik Target', (cfg.mikrotik_host || '—') + ':' + cfg.mikrotik_port],
+                        ['MikroTik List / Timeout', (cfg.mikrotik_list || '—') + ' (' + (cfg.mikrotik_timeout || '7d') + ')'],
+                        ['Generic 404 Guard', (cfg.strike_threshold || 3) + ' strikes in ' + (cfg.strike_window || '60s')],
+                        ['Range Nullroute Floor', (cfg.range_block_min_ips || 3) + ' IPs in ' + (cfg.range_block_window || '15m')],
+                        ['Whitelisted CIDRs', String(cfg.whitelist_count || 0)],
+                        ['Trusted Proxies', String(cfg.trusted_proxy_count || 0)],
+                        ['AbuseIPDB Reporting', cfg.abuseipdb_enabled ? 'Enabled' : 'Disabled']
+                    ];
+                    grid.innerHTML = items.map(([k, v]) => `
+                        <div class="config-kv">
+                            <div class="config-k">${escapeHtml(k)}</div>
+                            <div class="config-v">${escapeHtml(v)}</div>
+                        </div>
+                    `).join('');
+                }).catch(() => {});
         }
 
         function importLog() {
@@ -770,7 +2206,7 @@
                 });
             }
             result.innerText = 'Processing log...';
-            req.then(r => r.json().then(res => ({ok: r.ok, res: res})).catch(() => ({ok: false, res: {}}))).then(({ok, res}) => {
+            req.then(r => r.json().then(res => ({ok: r.ok, res})).catch(() => ({ok: false, res: {}}))).then(({ok, res}) => {
                 if (!ok) {
                     result.innerText = 'Import failed: ' + ((res && res.error) || 'the log was not accepted');
                     return;
@@ -781,6 +2217,7 @@
                     ', own ' + (res.skipped_own || 0) +
                     ', normal ' + (res.skipped_normal || 0) +
                     (ips ? '. Added: ' + ips : '');
+                showToast('Log import finished: ' + (res.imported || 0) + ' IPs added');
                 updateStats();
                 loadRanges();
             }).catch(e => {
@@ -788,167 +2225,6 @@
             });
         }
 
-        function renderAttackRowHtml(ev) {
-            const timeStr = new Date(ev.timestamp).toLocaleTimeString();
-            let actionTag = '';
-            if (ev.blocked) {
-                actionTag = '<span class="tag tag-blocked">NULLROUTED</span>';
-            } else if (ev.reason && ev.reason.includes('Strike')) {
-                actionTag = `<span class="tag tag-blocked" style="background:rgba(245,158,11,0.1); color:#fbbf24; border-color:rgba(245,158,11,0.25);">${escapeHtml(ev.reason)}</span>`;
-            } else {
-                actionTag = '<span class="tag tag-whitelisted">WHITELISTED</span>';
-            }
-
-            const methodClass = ev.method === 'POST' ? 'method-post' : 'method-get';
-            const agent = ev.user_agent || 'Unknown';
-
-            return `
-                <tr>
-                    <td class="muted nowrap">${timeStr}</td>
-                    <td class="mono"><strong>${escapeHtml(ev.client_ip)}</strong></td>
-                    <td>${ownerCell(ev)}</td>
-                    <td class="nowrap"><span class="${methodClass}">${escapeHtml(ev.method)}</span></td>
-                    <td class="mono host">${hostCell(ev.host)}</td>
-                    <td class="mono path">${escapeHtml(ev.path)}</td>
-                    <td class="nowrap">${actionTag}</td>
-                    <td class="ua" title="${escapeHtml(agent)}">${escapeHtml(agent)}</td>
-                </tr>
-            `;
-        }
-
-        function prependAttackRow(ev) {
-            rawEvents.unshift(ev);
-            if (rawEvents.length > 200) rawEvents.pop();
-            applyFilter();
-        }
-
-        function applyFilter() {
-            const query = (document.getElementById('filter-input').value || '').toLowerCase().trim();
-            const tbody = document.getElementById('attack-rows');
-
-            const filtered = rawEvents.filter(ev => {
-                if (!query) return true;
-                return (ev.client_ip && ev.client_ip.toLowerCase().includes(query)) ||
-                       (ev.path && ev.path.toLowerCase().includes(query)) ||
-                       (ev.host && ev.host.toLowerCase().includes(query)) ||
-                       (ev.owner && ev.owner.toLowerCase().includes(query)) ||
-                       (ev.method && ev.method.toLowerCase().includes(query));
-            });
-
-            if (filtered.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="8" style="text-align:center; color: var(--text-muted); padding: 30px;">${query ? 'No events matching filter query.' : 'Listening for incoming probes from Nginx...'}</td></tr>`;
-                return;
-            }
-
-            tbody.innerHTML = filtered.map(renderAttackRowHtml).join('');
-        }
-
-        function renderRouterBlocks(blocks) {
-            const el = document.getElementById('router-blocks');
-            if (!el) return;
-            if (!blocks || blocks.length === 0) {
-                el.innerHTML = '<div class="muted" style="font-size: 12px;">No addresses on the MikroTik list.</div>';
-                return;
-            }
-            el.innerHTML = blocks.map(block => {
-                const ip = block.address || '';
-                const timeout = block.timeout ? '<div style="color: var(--text-muted); font-size: 11px;">' + escapeHtml(block.timeout) + '</div>' : '';
-                return `
-                    <div class="list-item">
-                        <span class="list-item-title"><strong>${escapeHtml(ip)}</strong>${timeout}</span>
-                        <button class="btn btn-danger" onclick="unblockIP('${escapeHtml(ip)}')">Unblock</button>
-                    </div>
-                `;
-            }).join('');
-        }
-
-        function hostCell(host) {
-            if (!host) return '<span class="muted">—</span>';
-            return escapeHtml(host);
-        }
-
-        function ownerCell(ev) {
-            const name = ev.owner || '';
-            const ptr = ev.ptr || '';
-            if (!name && !ptr) {
-                return '<span class="muted">—</span>';
-            }
-            let html = '';
-            if (name) {
-                const label = ev.country ? name + ' (' + ev.country + ')' : name;
-                html += '<div style="color: var(--text-heading); font-weight: 500;">' + escapeHtml(label) + '</div>';
-            }
-            if (ptr) {
-                html += '<div style="color: var(--text-muted); font-size: 11px;">' + escapeHtml(ptr) + '</div>';
-            }
-            return html;
-        }
-
-        function loadRanges() {
-            fetch('/api/ranges')
-                .then(r => r.json())
-                .then(rows => {
-                    const body = document.getElementById('range-rows');
-                    if (!rows || rows.length === 0) {
-                        body.innerHTML = '<tr><td colspan="6" style="text-align:center; color: var(--text-muted); padding: 20px;">No network ranges recorded yet.</td></tr>';
-                        return;
-                    }
-                    body.innerHTML = rows.map(row => {
-                        const asn = row.asn ? '<div class="muted" style="font-size: 11px;">' + escapeHtml(row.asn) + '</div>' : '';
-                        return `
-                            <tr>
-                                <td class="mono"><strong>${escapeHtml(row.cidr)}</strong></td>
-                                <td>${escapeHtml(row.org || '')}${asn}</td>
-                                <td class="col-num">${(row.hits || 0).toLocaleString()}</td>
-                                <td class="col-num">${(row.ip_count || 0).toLocaleString()}</td>
-                                <td class="mono host">${hostCell(row.latest_host)}</td>
-                                <td class="mono path">${escapeHtml(row.latest_path || '')}</td>
-                            </tr>
-                        `;
-                    }).join('');
-                }).catch(e => console.error(e));
-        }
-
-        function manualBlock() {
-            const ip = document.getElementById('manual-ip-input').value.trim();
-            if (!ip) return;
-            fetch('/api/block', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({ip: ip, reason: 'Manual Block via Dashboard'})
-            }).then(r => r.json().then(res => ({ok: r.ok, res: res})).catch(() => ({ok: false, res: {}}))).then(({ok, res}) => {
-                if (!ok || !res || res.error || res.status !== 'blocked') {
-                    alert('MikroTik did not add ' + ip + ': ' + ((res && res.error) || 'empty response'));
-                    return;
-                }
-                alert('IP ' + ip + ' added to MikroTik address list ' + (res.list || 'MSuite-Blacklist'));
-                document.getElementById('manual-ip-input').value = '';
-                updateStats();
-            }).catch(e => alert('Error: ' + e));
-        }
-
-        function unblockIP(ip) {
-            if (!confirm('Unblock IP ' + ip + ' from MikroTik?')) return;
-            fetch('/api/unblock', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json'},
-                body: JSON.stringify({ip: ip})
-            }).then(r => r.json().then(res => ({ok: r.ok, res: res})).catch(() => ({ok: false, res: {}}))).then(({ok, res}) => {
-                if (!ok || !res || res.error || res.status !== 'unblocked') {
-                    alert('Could not unblock ' + ip + ': ' + ((res && res.error) || 'request failed'));
-                    return;
-                }
-                alert('IP ' + ip + ' unblocked!');
-                updateStats();
-            }).catch(e => alert('Error: ' + e));
-        }
-
-        function escapeHtml(str) {
-            if (!str) return '';
-            return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
-        }
-
-        let activeES = null;
         function startSSE() {
             if (activeES) {
                 activeES.close();
@@ -956,41 +2232,49 @@
             }
             const es = new EventSource('/api/stream');
             activeES = es;
-            es.onmessage = function(e) {
+            es.onopen = function () {
+                const s = document.getElementById('hero-sse-state');
+                if (s) s.innerText = 'CONNECTED';
+            };
+            es.onmessage = function (e) {
                 try {
                     const ev = JSON.parse(e.data);
                     prependAttackRow(ev);
                     updateStats();
                     loadRanges();
-                } catch(err) {}
+                } catch (err) {}
             };
-            es.onerror = function() {
+            es.onerror = function () {
+                const s = document.getElementById('hero-sse-state');
+                if (s) s.innerText = 'RECONNECTING';
                 es.close();
-                if (activeES === es) {
-                    activeES = null;
-                }
+                if (activeES === es) activeES = null;
                 setTimeout(startSSE, 3000);
             };
         }
 
-        // Initialize
-        updateStats();
-        loadRanges();
-        checkMikroTik();
+        function refreshAll() {
+            updateStats();
+            loadRanges();
+            checkMikroTik();
+            loadConfigSummary();
+            fetch('/api/events?limit=80')
+                .then(r => r.json())
+                .then(events => {
+                    if (Array.isArray(events)) {
+                        rawEvents = events;
+                        applyFilter();
+                        renderOverviewRows();
+                        updateVisualIntel();
+                    }
+                }).catch(() => {});
+        }
+
+        refreshAll();
         setInterval(updateStats, 10000);
         setInterval(loadRanges, 10000);
         setInterval(checkMikroTik, 30000);
         startSSE();
-
-        // Initial attack feed
-        fetch('/api/events?limit=50')
-            .then(r => r.json())
-            .then(events => {
-                if (events && events.length > 0) {
-                    rawEvents = events;
-                    applyFilter();
-                }
-            });
     </script>
 </body>
 </html>

@@ -93,3 +93,36 @@ func TestBlockAndUnblockRejectInvalidIP(t *testing.T) {
 		}
 	}
 }
+
+func TestHealthAndConfigSummaryEndpoints(t *testing.T) {
+	cfg := &config.Config{
+		ListenPort:       8080,
+		DashboardPort:    8081,
+		MikroTikHost:     "10.0.0.1",
+		MikroTikPort:     8480,
+		MikroTikPassword: "super-secret-password",
+		AbuseIPDBAPIKey:  "super-secret-api-key",
+		StrikeThreshold:  3,
+		StrikeWindow:     "60s",
+	}
+	h := NewDashboardHandler(cfg, store.NewStore(4), mikrotik.NewClient(cfg))
+
+	hRec := httptest.NewRecorder()
+	h.handleHealth(hRec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
+	if hRec.Code != http.StatusOK || !strings.Contains(hRec.Body.String(), `"status":"ok"`) {
+		t.Fatalf("health = %d %s", hRec.Code, hRec.Body.String())
+	}
+
+	cRec := httptest.NewRecorder()
+	h.handleConfigSummary(cRec, httptest.NewRequest(http.MethodGet, "/api/config/summary", nil))
+	if cRec.Code != http.StatusOK {
+		t.Fatalf("config summary = %d", cRec.Code)
+	}
+	body := cRec.Body.String()
+	if strings.Contains(body, "super-secret-password") || strings.Contains(body, "super-secret-api-key") {
+		t.Fatalf("config summary leaked secrets: %s", body)
+	}
+	if !strings.Contains(body, `"abuseipdb_enabled":true`) {
+		t.Fatalf("expected abuseipdb_enabled:true, got %s", body)
+	}
+}

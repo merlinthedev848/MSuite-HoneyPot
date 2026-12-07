@@ -43,7 +43,7 @@ func main() {
 			}
 			return
 		case "version", "-version", "--version", "-v":
-			fmt.Println("MSuite-HoneyPot version 1.2.0 (Nexus: " + updater.DefaultNexusRef + ")")
+			fmt.Println("MSuite-HoneyPot version 1.2.1 (Nexus: " + updater.DefaultNexusRef + ")")
 			return
 		}
 	}

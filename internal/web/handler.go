@@ -45,6 +45,8 @@ func NewDashboardHandler(cfg *config.Config, st *store.Store, mt *mikrotik.Clien
 
 func (h *DashboardHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/", h.fileSys)
+	mux.HandleFunc("/api/health", h.handleHealth)
+	mux.HandleFunc("/api/config/summary", h.handleConfigSummary)
 	mux.HandleFunc("/api/stats", h.handleStats)
 	mux.HandleFunc("/api/events", h.handleEvents)
 	mux.HandleFunc("/api/ranges", h.handleRanges)
@@ -53,6 +55,35 @@ func (h *DashboardHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/block", h.handleBlock)
 	mux.HandleFunc("/api/unblock", h.handleUnblock)
 	mux.HandleFunc("/api/import-log", h.handleImportLog)
+}
+
+func (h *DashboardHandler) handleHealth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status":  "ok",
+		"version": "1.2.1",
+	})
+}
+
+func (h *DashboardHandler) handleConfigSummary(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"listen_port":         h.cfg.ListenPort,
+		"dashboard_port":      h.cfg.DashboardPort,
+		"mikrotik_enabled":    h.cfg.MikroTikEnabled,
+		"mikrotik_host":       h.cfg.MikroTikHost,
+		"mikrotik_port":       h.cfg.MikroTikPort,
+		"mikrotik_use_ssl":    h.cfg.MikroTikUseSSL,
+		"mikrotik_list":       h.cfg.MikroTikList,
+		"mikrotik_timeout":    h.cfg.MikroTikTimeout,
+		"strike_threshold":    h.cfg.StrikeLimit(),
+		"strike_window":       h.cfg.StrikeDuration().String(),
+		"range_block_min_ips": h.cfg.RangeMinIPs(),
+		"range_block_window":  h.cfg.RangeWindow().String(),
+		"whitelist_count":     len(h.cfg.WhitelistSubnets),
+		"trusted_proxy_count": len(h.cfg.TrustedProxies),
+		"abuseipdb_enabled":   strings.TrimSpace(h.cfg.AbuseIPDBAPIKey) != "",
+	})
 }
 
 func (h *DashboardHandler) handleStats(w http.ResponseWriter, r *http.Request) {
@@ -116,6 +147,9 @@ func (h *DashboardHandler) handleStream(w http.ResponseWriter, r *http.Request) 
 
 	ch := h.store.Subscribe()
 	defer h.store.Unsubscribe(ch)
+
+	_, _ = fmt.Fprint(w, ": connected\n\n")
+	flusher.Flush()
 
 	notify := r.Context().Done()
 	keepalive := time.NewTicker(25 * time.Second)

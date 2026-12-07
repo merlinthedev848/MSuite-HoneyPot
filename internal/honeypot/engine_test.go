@@ -89,3 +89,64 @@ func TestExtractClientIPRequiresTrustedProxy(t *testing.T) {
 		t.Fatalf("trusted proxy header was ignored: got %q, want 198.51.100.77", got)
 	}
 }
+
+type fakeBlocker struct {
+	blocked []string
+}
+
+func (f *fakeBlocker) BlockIP(ip, reason string) error {
+	f.blocked = append(f.blocked, ip)
+	return nil
+}
+
+func TestACMESafePassAndStrikeThreshold(t *testing.T) {
+	cfg := &config.Config{
+		StrikeThreshold: 3,
+		StrikeWindow:    "60s",
+		ParsedOwnIPs:    map[string]bool{"203.0.113.1": true},
+	}
+	st := store.NewStore(20)
+	fb := &fakeBlocker{}
+	eng := NewEngine(cfg, nil, st, nil)
+	eng.mtClient = fb
+
+	// 1. ACME challenge must never be blocked even from public IP
+	acmeReq := httptest.NewRequest(http.MethodGet, "/.well-known/acme-challenge/token123", nil)
+	acmeReq.RemoteAddr = "198.51.100.10:5000"
+	eng.ServeHTTP(httptest.NewRecorder(), acmeReq)
+	if len(fb.blocked) != 0 {
+		t.Fatalf("ACME challenge was blocked: %v", fb.blocked)
+	}
+
+	// 2. Own IP must never be blocked even on /.env
+	ownReq := httptest.NewRequest(http.MethodGet, "/.env", nil)
+	ownReq.RemoteAddr = "203.0.113.1:5001"
+	eng.ServeHTTP(httptest.NewRecorder(), ownReq)
+	if len(fb.blocked) != 0 {
+		t.Fatalf("own IP was blocked: %v", fb.blocked)
+	}
+
+	// 3. Generic 404 requires 3 strikes before blocking
+	for i := 1; i <= 2; i++ {
+		r := httptest.NewRequest(http.MethodGet, "/favicon.ico", nil)
+		r.RemoteAddr = "198.51.100.44:1234"
+		eng.ServeHTTP(httptest.NewRecorder(), r)
+		if len(fb.blocked) != 0 {
+			t.Fatalf("generic 404 blocked too early on strike %d", i)
+		}
+	}
+	r3 := httptest.NewRequest(http.MethodGet, "/robots.txt", nil)
+	r3.RemoteAddr = "198.51.100.44:1234"
+	eng.ServeHTTP(httptest.NewRecorder(), r3)
+	if len(fb.blocked) != 1 || fb.blocked[0] != "198.51.100.44" {
+		t.Fatalf("expected block on 3rd strike, got %v", fb.blocked)
+	}
+
+	// 4. Hard exploit probe blocks on 1st strike
+	expReq := httptest.NewRequest(http.MethodGet, "/wp-login.php", nil)
+	expReq.RemoteAddr = "198.51.100.99:9999"
+	eng.ServeHTTP(httptest.NewRecorder(), expReq)
+	if len(fb.blocked) != 2 || fb.blocked[1] != "198.51.100.99" {
+		t.Fatalf("expected instant block for exploit probe, got %v", fb.blocked)
+	}
+}

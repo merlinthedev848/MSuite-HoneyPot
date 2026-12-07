@@ -49,9 +49,16 @@ type Config struct {
 	RangeBlockMinIPs int    `json:"range_block_min_ips"`
 	RangeBlockWindow string `json:"range_block_window"`
 
-	// parsed CIDRs
-	ParsedWhitelist []*net.IPNet `json:"-"`
-	ParsedProxies   []*net.IPNet `json:"-"`
+	// Strike threshold for generic unknown paths (e.g. /favicon.ico, random typos).
+	// High-confidence exploit probes (.env, wp-login, .git, etc.) always nullroute
+	// on the first hit. Default: 3 strikes within 60s. Set to 1 for instant ban on any path.
+	StrikeThreshold int    `json:"strike_threshold"`
+	StrikeWindow    string `json:"strike_window"`
+
+	// parsed CIDRs & own IPs
+	ParsedWhitelist []*net.IPNet     `json:"-"`
+	ParsedProxies   []*net.IPNet     `json:"-"`
+	ParsedOwnIPs    map[string]bool  `json:"-"`
 
 	// One-time import flags. Not stored in config.json.
 	ImportOnce   bool   `json:"-"`
@@ -97,6 +104,8 @@ func defaultConfig() *Config {
 		AbuseIPDBAPIKey:  "",
 		RangeBlockMinIPs: 3,
 		RangeBlockWindow: "15m",
+		StrikeThreshold:  3,
+		StrikeWindow:     "60s",
 	}
 }
 
@@ -254,6 +263,13 @@ func LoadConfig() (*Config, error) {
 		}
 	}
 
+	cfg.ParsedOwnIPs = make(map[string]bool)
+	for _, addr := range cfg.OwnAddresses {
+		if ip := net.ParseIP(strings.TrimSpace(addr)); ip != nil {
+			cfg.ParsedOwnIPs[ip.String()] = true
+		}
+	}
+
 	return cfg, nil
 }
 
@@ -273,6 +289,32 @@ func applyFeatureDefaults(cfg *Config) {
 	if strings.TrimSpace(cfg.RangeBlockWindow) == "" {
 		cfg.RangeBlockWindow = "15m"
 	}
+	if cfg.StrikeThreshold <= 0 {
+		cfg.StrikeThreshold = 3
+	}
+	if strings.TrimSpace(cfg.StrikeWindow) == "" {
+		cfg.StrikeWindow = "60s"
+	}
+}
+
+// StrikeLimit returns the configured strike threshold for generic paths (minimum 1).
+func (c *Config) StrikeLimit() int {
+	if c == nil || c.StrikeThreshold <= 0 {
+		return 3
+	}
+	return c.StrikeThreshold
+}
+
+// StrikeDuration returns the configured rolling window for generic path strikes.
+func (c *Config) StrikeDuration() time.Duration {
+	if c == nil {
+		return 60 * time.Second
+	}
+	d, err := time.ParseDuration(strings.TrimSpace(c.StrikeWindow))
+	if err != nil || d <= 0 {
+		return 60 * time.Second
+	}
+	return d
 }
 
 // RangeWindow is how long distinct addresses are remembered for a prefix block.
@@ -301,6 +343,9 @@ func (c *Config) IsWhitelisted(ip net.IP) bool {
 	}
 	if c == nil {
 		return false
+	}
+	if c.ParsedOwnIPs != nil && c.ParsedOwnIPs[ip.String()] {
+		return true
 	}
 	for _, netw := range c.ParsedWhitelist {
 		if netw.Contains(ip) {

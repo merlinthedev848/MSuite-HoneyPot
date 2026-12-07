@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -35,9 +36,15 @@ const Banner = `
 `
 
 func main() {
+	if filepath.Base(os.Args[0]) == "ckm-update" {
+		if err := updater.RunUpdate(); err != nil {
+			log.Fatalf("[Update Error] %v", err)
+		}
+		return
+	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "update", "-update", "--update":
+		case "update", "-update", "--update", "ckm-update":
 			if err := updater.RunUpdate(); err != nil {
 				log.Fatalf("[Update Error] %v", err)
 			}

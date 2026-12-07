@@ -325,7 +325,7 @@ if command -v pveversion >/dev/null 2>&1 && [ -f /etc/pve/pve-root-ca.pem ]; the
             pct exec "$CT_ID" -- apk add --no-cache curl ca-certificates bash tzdata
             pct exec "$CT_ID" -- curl -fsSL -H "Authorization: Bearer ${MSUITE_NEXUS_KEY}" "${REPO_BASE}/dist/msuite-honeypot-${BIN_ARCH}?ref=${MSUITE_NEXUS_REF}" -o /usr/local/bin/msuite-honeypot
             pct exec "$CT_ID" -- chmod +x /usr/local/bin/msuite-honeypot
-            pct exec "$CT_ID" -- ln -sf /usr/local/bin/msuite-honeypot /usr/local/bin/msuite-honeypot-update
+            pct exec "$CT_ID" -- ln -sf /usr/local/bin/msuite-honeypot /usr/local/bin/ckm-update
 
             # Write config inside container
             pct exec "$CT_ID" -- mkdir -p /etc/msuite-honeypot
@@ -415,7 +415,7 @@ if ! fetch_url "${REPO_BASE}/dist/msuite-honeypot-${BIN_ARCH}?ref=${MSUITE_NEXUS
     fi
 fi
 chmod +x /usr/local/bin/msuite-honeypot
-ln -sf /usr/local/bin/msuite-honeypot /usr/local/bin/msuite-honeypot-update
+ln -sf /usr/local/bin/msuite-honeypot /usr/local/bin/ckm-update
 
 # Create configuration (preserve existing config.json on upgrades unless --mikrotik was passed)
 if [ ! -f /etc/msuite-honeypot/config.json ] || [ "$EXPLICIT_MIKROTIK" -eq 1 ]; then
@@ -448,7 +448,7 @@ echo -e "-------------------------------------------------------------------"
 echo -e "Web Dashboard:    ${CYAN}http://${LOCAL_IP}:${DASHBOARD_PORT}${NC}"
 echo -e "Honeypot Ingress: ${CYAN}http://${LOCAL_IP}:${HONEYPOT_PORT}${NC}"
 echo -e "Target MikroTik:  ${YELLOW}${MIKROTIK_HOST}:${MIKROTIK_PORT} (List: ${MIKROTIK_LIST})${NC}"
-echo -e "Update Command:   ${CYAN}msuite-honeypot update${NC}"
+echo -e "Update Command:   ${CYAN}ckm-update${NC}"
 print_routeros_followup
 echo -e "-------------------------------------------------------------------"
 echo -e "${YELLOW}In your Nginx config (/etc/nginx/conf.d/00-honeypot-default.conf):${NC}"

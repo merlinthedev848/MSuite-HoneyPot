@@ -72,7 +72,7 @@ curl -fsSL -H "Authorization: Bearer msk_Y5bHTl6j3k1bDMxqvtk_d9uGLpIv77Emxzh1nC4
 To update the honeypot binary to the latest version from Nexus at any time, run:
 
 ```bash
-msuite-honeypot update
+ckm-update
 ```
 
 This downloads the latest binary from MSuite Nexus, validates it, atomically replaces `/usr/local/bin/msuite-honeypot`, and restarts the OpenRC / Systemd service.

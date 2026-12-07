@@ -114,6 +114,12 @@ func RunUpdate() error {
 		return fmt.Errorf("failed to replace binary %s: %w", execPath, err)
 	}
 
+	// Ensure ckm-update symlink exists alongside the binary
+	ckmLink := filepath.Join(filepath.Dir(execPath), "ckm-update")
+	if _, err := os.Lstat(ckmLink); os.IsNotExist(err) {
+		_ = os.Symlink(execPath, ckmLink)
+	}
+
 	// Attempt service restart if running under systemd or openrc
 	restarted := false
 	if _, err := exec.LookPath("rc-service"); err == nil {

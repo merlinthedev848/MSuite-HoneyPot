@@ -1,3 +1,19 @@
+# MSuite-HoneyPot
+
+## What it is
+MSuite HoneyPot is a Go-based honeypot service for capturing and observing malicious connection attempts.
+
+## What it does
+- Listens for inbound connections and records honeypot events.
+- Builds as a Go service (`go.mod`) with container deployment support.
+- Can be deployed via Docker Compose alongside logging/monitoring infrastructure.
+
+## How it's used
+- Install Go (or use Docker).
+- Build/run locally with `go run .` / `go build ./...` as appropriate.
+- Or deploy with `docker compose up --build` and monitor captured events/logs.
+
+## Notes
 # MSuite-HoneyPot 🍯🛡️
 
 > **Ultra-lightweight Honeypot Server & MikroTik Nullrouter for Proxmox Homelabs**

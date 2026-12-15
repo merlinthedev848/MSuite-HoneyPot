@@ -93,3 +93,54 @@ func TestBlockAndUnblockRejectInvalidIP(t *testing.T) {
 		}
 	}
 }
+
+func TestExportEndpointJSONAndCSV(t *testing.T) {
+	cfg := &config.Config{MikroTikEnabled: false}
+	st := store.NewStore(10)
+	st.AddEvent(store.AttackEvent{
+		ClientIP: "203.0.113.42",
+		Method:   "GET",
+		Host:     "example.com",
+		Path:     "/.env",
+		Category: "env_secret_probe",
+		Blocked:  true,
+		Reason:   "GET /.env",
+	})
+	st.AddEvent(store.AttackEvent{
+		ClientIP: "203.0.113.43",
+		Method:   "GET",
+		Host:     "example.com",
+		Path:     "/wp-login.php",
+		Category: "wordpress_probe",
+		Blocked:  true,
+		Reason:   "GET /wp-login.php",
+	})
+	h := NewDashboardHandler(cfg, st, mikrotik.NewClient(cfg))
+
+	// JSON filtered by category
+	req := httptest.NewRequest(http.MethodGet, "/api/export?category=env_secret_probe", nil)
+	rec := httptest.NewRecorder()
+	h.handleExport(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("export json status = %d", rec.Code)
+	}
+	var exported []store.AttackEvent
+	if err := json.Unmarshal(rec.Body.Bytes(), &exported); err != nil {
+		t.Fatal(err)
+	}
+	if len(exported) != 1 || exported[0].ClientIP != "203.0.113.42" {
+		t.Fatalf("exported = %+v", exported)
+	}
+
+	// CSV export
+	reqCSV := httptest.NewRequest(http.MethodGet, "/api/export?format=csv", nil)
+	recCSV := httptest.NewRecorder()
+	h.handleExport(recCSV, reqCSV)
+	if recCSV.Code != http.StatusOK {
+		t.Fatalf("export csv status = %d", recCSV.Code)
+	}
+	csvBody := recCSV.Body.String()
+	if !strings.Contains(csvBody, "id,timestamp,client_ip,category") || !strings.Contains(csvBody, "wordpress_probe") {
+		t.Fatalf("unexpected csv body: %s", csvBody)
+	}
+}

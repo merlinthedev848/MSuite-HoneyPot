@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"embed"
+	"encoding/csv"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -47,6 +48,7 @@ func (h *DashboardHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("/", h.fileSys)
 	mux.HandleFunc("/api/stats", h.handleStats)
 	mux.HandleFunc("/api/events", h.handleEvents)
+	mux.HandleFunc("/api/export", h.handleExport)
 	mux.HandleFunc("/api/ranges", h.handleRanges)
 	mux.HandleFunc("/api/stream", h.handleStream)
 	mux.HandleFunc("/api/mikrotik/status", h.handleMikroTikStatus)
@@ -97,6 +99,64 @@ func (h *DashboardHandler) handleEvents(w http.ResponseWriter, r *http.Request) 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(h.store.GetRecentEvents(limit))
+}
+
+func (h *DashboardHandler) handleExport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	limit := 1000
+	if limitStr := r.URL.Query().Get("limit"); limitStr != "" {
+		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
+			limit = l
+		}
+	}
+	categoryFilter := strings.TrimSpace(r.URL.Query().Get("category"))
+	events := h.store.GetRecentEvents(limit)
+	if categoryFilter != "" {
+		filtered := make([]store.AttackEvent, 0, len(events))
+		for _, ev := range events {
+			if strings.EqualFold(ev.Category, categoryFilter) {
+				filtered = append(filtered, ev)
+			}
+		}
+		events = filtered
+	}
+
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if format == "csv" {
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="msuite-honeypot-events.csv"`)
+		cw := csv.NewWriter(w)
+		_ = cw.Write([]string{
+			"id", "timestamp", "client_ip", "category", "method", "host", "path",
+			"user_agent", "blocked", "org", "asn", "country", "cidr", "reason",
+		})
+		for _, ev := range events {
+			_ = cw.Write([]string{
+				strconv.FormatInt(ev.ID, 10),
+				ev.Timestamp.UTC().Format(time.RFC3339),
+				ev.ClientIP,
+				ev.Category,
+				ev.Method,
+				ev.Host,
+				ev.Path,
+				ev.UserAgent,
+				strconv.FormatBool(ev.Blocked),
+				ev.Org,
+				ev.ASN,
+				ev.Country,
+				ev.CIDR,
+				ev.Reason,
+			})
+		}
+		cw.Flush()
+		return
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(events)
 }
 
 func (h *DashboardHandler) handleStream(w http.ResponseWriter, r *http.Request) {

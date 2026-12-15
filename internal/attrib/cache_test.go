@@ -89,3 +89,29 @@ func TestCacheDifferentIPs(t *testing.T) {
 		t.Fatalf("lookups = %d, want 2", calls.Load())
 	}
 }
+
+func TestCacheBoundedCapacity(t *testing.T) {
+	now := time.Unix(1_700_000_000, 0)
+	c := newCache(time.Hour, func() time.Time { return now }, func(_ context.Context, ip string) Info {
+		return Info{Org: ip}
+	})
+	c.maxEntries = 2
+
+	c.Lookup("203.0.113.1")
+	now = now.Add(time.Second)
+	c.Lookup("203.0.113.2")
+	now = now.Add(time.Second)
+	c.Lookup("203.0.113.3")
+
+	c.mu.Lock()
+	n := len(c.items)
+	_, hasFirst := c.items["203.0.113.1"]
+	c.mu.Unlock()
+
+	if n != 2 {
+		t.Fatalf("cache size = %d, want 2", n)
+	}
+	if hasFirst {
+		t.Fatal("oldest entry 203.0.113.1 should have been evicted")
+	}
+}

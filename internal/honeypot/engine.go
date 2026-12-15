@@ -212,6 +212,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Save attack event to store
+	category := ClassifyProbe(method, path, payload)
 	if e.store != nil {
 		e.store.AddEvent(store.AttackEvent{
 			Timestamp: time.Now(),
@@ -225,6 +226,7 @@ func (e *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Payload:   payload,
 			Blocked:   blocked,
 			Reason:    reason,
+			Category:  category,
 			Owner:     owner,
 			PTR:       ptrName,
 			Org:       org,

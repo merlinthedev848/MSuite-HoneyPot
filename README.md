@@ -155,15 +155,29 @@ http://<HONEYPOT_IP>:8081
 ```
 
 - **Live Stream:** Real-time attack telemetry via Server-Sent Events (SSE).
-- **Attack Telemetry:** Timestamp, Attacker IP, owner or organisation, PTR name when reverse DNS has one, Method, Host header (or the IP they connected to when the header is empty), Probed Path, User-Agent, and Nullroute status. A missing host does not drop the hit.
+- **Attack Telemetry:** Timestamp, Attacker IP, owner or organisation, PTR name when reverse DNS has one, Method, Host header (or the IP they connected to when the header is empty), Probed Path, Threat Category (`env_secret_probe`, `git_exposure`, `wordpress_probe`, `admin_panel`, `rce_exploit`, `unmapped_host`, `scanner_recon`), User-Agent, and Nullroute status. A missing host does not drop the hit.
+- **SIEM Export (`/api/export`):** Export recent attack events in JSON or CSV (`?format=json|csv&category=...&limit=...`) for external SIEM ingestion or reporting.
 - **Attacking ranges:** WHOIS prefix or route, organisation, hit count, distinct addresses, and the latest host next to the latest path. Nothing is emailed to abuse contacts.
 - **Attack feed:** Saved on disk and shown again after a restart or update. The MikroTik address list is still read from the router.
 - **Nginx import:** One pass over a pasted or uploaded access log. It does not follow the file. `10.0.0.0/24`, this honeypot's own addresses, and ordinary requests to a real site are skipped.
 - **AbuseIPDB:** Off until `abuseipdb_api_key` is set. One HTTPS report per address, category 21 (Web App Attack). A failed report does not undo the nullroute.
 - **Prefix nullroute:** A single address still blocks only that address. The WHOIS prefix is added only after 3 distinct addresses from it inside 15 minutes. `10.0.0.0/24` is never blocked.
-- **Top Targets:** Overview of most heavily targeted files and top scanning IPs.
+- **Top Targets:** Overview of most heavily targeted files, threat categories, and top scanning IPs.
 - **Manual Control:** Instantly block or unblock any IP in your MikroTik router with one click.
 - **RouterOS Health:** Displays live router board model, CPU load, and connection status.
+
+### Dashboard API Endpoints
+
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/api/stats` | `GET` | Aggregate attack counts, top paths/UAs/IPs/categories, and synced router blocks |
+| `/api/events` | `GET` | Recent attack events (`?limit=50`) |
+| `/api/export` | `GET` | SIEM export in JSON or CSV (`?format=json\|csv&category=...&limit=1000`) |
+| `/api/ranges` | `GET` | Attacking WHOIS network ranges sorted by hit count |
+| `/api/stream` | `GET` | Real-time SSE stream of incoming attack events |
+| `/api/mikrotik/status` | `GET` | Live RouterOS REST API health and system resource status |
+| `/api/block` / `/api/unblock` | `POST` | Manually block or unblock an IP or CIDR (`{"ip": "...", "reason": "..."}`) |
+| `/api/import-log` | `POST` | One-pass Nginx access log import (multipart file or JSON `{"text": "..."}`) |
 
 ---
 

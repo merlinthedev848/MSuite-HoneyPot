@@ -8,17 +8,21 @@ import (
 	"time"
 )
 
-const defaultTTL = time.Hour
+const (
+	defaultTTL        = time.Hour
+	defaultMaxEntries = 10000
+)
 
 // Cache remembers attribution for an address so repeat hits do not query
 // DNS or WHOIS again. Empty results are cached too.
 type Cache struct {
-	ttl      time.Duration
-	now      func() time.Time
-	lookup   func(context.Context, string) Info
-	mu       sync.Mutex
-	items    map[string]cacheEntry
-	inflight map[string]*flight
+	ttl        time.Duration
+	maxEntries int
+	now        func() time.Time
+	lookup     func(context.Context, string) Info
+	mu         sync.Mutex
+	items      map[string]cacheEntry
+	inflight   map[string]*flight
 }
 
 type cacheEntry struct {
@@ -41,11 +45,12 @@ func newCache(ttl time.Duration, now func() time.Time, lookup func(context.Conte
 		ttl = defaultTTL
 	}
 	return &Cache{
-		ttl:      ttl,
-		now:      now,
-		lookup:   lookup,
-		items:    make(map[string]cacheEntry),
-		inflight: make(map[string]*flight),
+		ttl:        ttl,
+		maxEntries: defaultMaxEntries,
+		now:        now,
+		lookup:     lookup,
+		items:      make(map[string]cacheEntry),
+		inflight:   make(map[string]*flight),
 	}
 }
 
@@ -79,12 +84,44 @@ func (c *Cache) Lookup(ip string) Info {
 	info.IP = key
 
 	c.mu.Lock()
-	c.items[key] = cacheEntry{info: info, expires: c.now().Add(c.ttl)}
+	nowTime := c.now()
+	if c.maxEntries > 0 && len(c.items) >= c.maxEntries {
+		if _, exists := c.items[key]; !exists {
+			c.evictLocked(nowTime)
+		}
+	}
+	c.items[key] = cacheEntry{info: info, expires: nowTime.Add(c.ttl)}
 	delete(c.inflight, key)
 	inflight.info = info
 	c.mu.Unlock()
 	close(inflight.done)
 	return info
+}
+
+func (c *Cache) evictLocked(now time.Time) {
+	// Purge expired entries first
+	for k, v := range c.items {
+		if !now.Before(v.expires) {
+			delete(c.items, k)
+		}
+	}
+	if len(c.items) < c.maxEntries {
+		return
+	}
+	// Evict the entry closest to expiration
+	var oldestKey string
+	var oldestTime time.Time
+	first := true
+	for k, v := range c.items {
+		if first || v.expires.Before(oldestTime) {
+			oldestKey = k
+			oldestTime = v.expires
+			first = false
+		}
+	}
+	if oldestKey != "" {
+		delete(c.items, oldestKey)
+	}
 }
 
 func canonicalIP(ip string) string {

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"sort"
 	"sync"
 	"time"
 )
@@ -18,6 +19,7 @@ type AttackEvent struct {
 	Payload   string            `json:"payload,omitempty"`
 	Blocked   bool              `json:"blocked"`
 	Reason    string            `json:"reason"`
+	Category  string            `json:"category,omitempty"`
 
 	// Attribution. Empty when the lookup failed.
 	Owner   string `json:"owner,omitempty"`
@@ -56,6 +58,7 @@ type Stats struct {
 	TopPaths        map[string]int64 `json:"top_paths"`
 	TopUserAgents   map[string]int64 `json:"top_user_agents"`
 	TopIPs          map[string]int64 `json:"top_ips"`
+	TopCategories   map[string]int64 `json:"top_categories,omitempty"`
 	LastAttackTime  time.Time        `json:"last_attack_time"`
 }
 
@@ -64,9 +67,10 @@ type Store struct {
 	maxEvents    int
 	events       []AttackEvent
 	nextID       int64
-	uniqueIPs    map[string]int64
-	pathStats    map[string]int64
-	uaStats      map[string]int64
+	uniqueIPs     map[string]int64
+	pathStats     map[string]int64
+	uaStats       map[string]int64
+	categoryStats map[string]int64
 	subscribers  map[chan AttackEvent]struct{}
 	subsLock     sync.Mutex
 	ranges       map[string]*rangeAccum
@@ -94,9 +98,10 @@ func NewStore(maxEvents int) *Store {
 	return &Store{
 		maxEvents:   maxEvents,
 		events:      make([]AttackEvent, 0, maxEvents),
-		uniqueIPs:   make(map[string]int64),
-		pathStats:   make(map[string]int64),
-		uaStats:     make(map[string]int64),
+		uniqueIPs:     make(map[string]int64),
+		pathStats:     make(map[string]int64),
+		uaStats:       make(map[string]int64),
+		categoryStats: make(map[string]int64),
 		subscribers: make(map[chan AttackEvent]struct{}),
 		ranges:      make(map[string]*rangeAccum),
 		reported:    make(map[string]struct{}),
@@ -116,6 +121,9 @@ func (s *Store) AddEvent(event AttackEvent) AttackEvent {
 	s.pathStats[event.Path]++
 	if event.UserAgent != "" {
 		s.uaStats[event.UserAgent]++
+	}
+	if event.Category != "" {
+		s.categoryStats[event.Category]++
 	}
 
 	// Append to slice with cap
@@ -203,15 +211,12 @@ func (s *Store) GetRanges() []NetworkRange {
 			Latest:     acc.latest,
 		})
 	}
-	for i := 0; i < len(out); i++ {
-		best := i
-		for j := i + 1; j < len(out); j++ {
-			if out[j].Hits > out[best].Hits || (out[j].Hits == out[best].Hits && out[j].CIDR < out[best].CIDR) {
-				best = j
-			}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Hits != out[j].Hits {
+			return out[i].Hits > out[j].Hits
 		}
-		out[i], out[best] = out[best], out[i]
-	}
+		return out[i].CIDR < out[j].CIDR
+	})
 	return out
 }
 
@@ -281,6 +286,7 @@ func (s *Store) GetStats() Stats {
 	topPaths := getTopN(s.pathStats, 10)
 	topUAs := getTopN(s.uaStats, 10)
 	topIPs := getTopN(s.uniqueIPs, 10)
+	topCategories := getTopN(s.categoryStats, 10)
 	blocks := make([]RouterBlock, len(s.routerBlocks))
 	copy(blocks, s.routerBlocks)
 
@@ -291,6 +297,7 @@ func (s *Store) GetStats() Stats {
 		TopPaths:        topPaths,
 		TopUserAgents:   topUAs,
 		TopIPs:          topIPs,
+		TopCategories:   topCategories,
 		LastAttackTime:  lastTime,
 	}
 }
@@ -301,7 +308,7 @@ func getTopN(m map[string]int64, n int) map[string]int64 {
 		k string
 		v int64
 	}
-	var pairs []kv
+	pairs := make([]kv, 0, len(m))
 	for k, v := range m {
 		pairs = append(pairs, kv{k, v})
 	}

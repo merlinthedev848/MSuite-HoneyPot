@@ -66,16 +66,19 @@ MSuite HoneyPot is a Go-based honeypot service for capturing and observing malic
 Run this command on your **Proxmox host**, **Alpine LXC**, or **Debian/Ubuntu VM** using MSuite Nexus:
 
 ```bash
-curl -fsSL -H "Authorization: Bearer msk_Y5bHTl6j3k1bDMxqvtk_d9uGLpIv77Emxzh1nC4U8VA" \
-  "https://nexus.chriskendall.media/v1/repos/merlinthedev848/MSuite-HoneyPot/raw/install.sh?ref=main" | bash
+export MSUITE_NEXUS_KEY="your_nexus_api_key"
+curl -fsSL -H "Authorization: Bearer ${MSUITE_NEXUS_KEY}" \
+  "https://nexus.chriskendall.media/v1/repos/merlinthedev848/MSuite-HoneyPot/raw/install.sh?ref=main" | MSUITE_NEXUS_KEY="${MSUITE_NEXUS_KEY}" bash
 ```
 
 > **Proxmox VE Auto-Detection:** If run directly on your Proxmox VE host, the installer will ask if you want it to **automatically provision a dedicated Alpine LXC container** (ID auto-assigned, 128MB RAM, 1GB disk, OpenRC service auto-configured) with **zero manual steps**!
 
 #### Or Non-Interactive (with flags):
 ```bash
-curl -fsSL -H "Authorization: Bearer msk_Y5bHTl6j3k1bDMxqvtk_d9uGLpIv77Emxzh1nC4U8VA" \
+export MSUITE_NEXUS_KEY="your_nexus_api_key"
+curl -fsSL -H "Authorization: Bearer ${MSUITE_NEXUS_KEY}" \
   "https://nexus.chriskendall.media/v1/repos/merlinthedev848/MSuite-HoneyPot/raw/install.sh?ref=main" | bash -s -- \
+  --nexus-key "${MSUITE_NEXUS_KEY}" \
   --mikrotik 10.0.0.1 \
   --port 8480 \
   --user admin \
@@ -85,13 +88,26 @@ curl -fsSL -H "Authorization: Bearer msk_Y5bHTl6j3k1bDMxqvtk_d9uGLpIv77Emxzh1nC4
 ```
 
 ### 🔄 Updating MSuite-HoneyPot
-To update the honeypot binary to the latest version from Nexus at any time, run:
 
+**Option A — Self-update binary (compiled hosts):**
 ```bash
-ckm-update
+MSUITE_NEXUS_KEY="your_nexus_api_key" msuite-honeypot update
 ```
+This downloads the latest prebuilt binary from MSuite Nexus (`MSUITE_NEXUS_URL`, default `https://nexus.chriskendall.media`), validates it, atomically replaces `/usr/local/bin/msuite-honeypot`, and restarts the OpenRC / Systemd service.
 
-This downloads the latest binary from MSuite Nexus, validates it, atomically replaces `/usr/local/bin/msuite-honeypot`, and restarts the OpenRC / Systemd service.
+**Option B — Source/archive rollout (`bin/ckm-update`):**
+```bash
+MSUITE_NEXUS_KEY="your_nexus_api_key" bin/ckm-update --dry-run
+MSUITE_NEXUS_KEY="your_nexus_api_key" bin/ckm-update
+# Flags: --app-dir, --nexus-url, --nexus-key, --ref / --branch, --checksum, --health-url, --dry-run
+```
+`bin/ckm-update` downloads the tarball from MSuite Nexus, verifies `tar -tzf` integrity (and optional SHA-256 via `--checksum` or `X-MSuite-Checksum`), creates an automatic rollback backup, preserves `.env`, `config.json`, `state.json`, `data/`, `storage/`, `uploads/`, `*.db`, `*.sqlite*`, `*.log`, and `vendor/`, rebuilds `./cmd/msuite-honeypot` when `go` is installed on the host, and restarts active `msuite-honeypot` (OpenRC / Systemd), `docker compose`, or `pm2` services.
+
+**Updater Environment Variables:**
+- `MSUITE_NEXUS_URL` — MSuite Nexus base URL (default `https://nexus.chriskendall.media`)
+- `MSUITE_NEXUS_KEY` — MSuite Nexus Bearer API key (required; also read from `.env` or `--nexus-key`)
+- `MSUITE_NEXUS_REF` — Git ref/branch to pull (default `main`)
+- `MSUITE_HEALTH_URL` / `--health-url <URL>` — Optional HTTP health-check URL polled after restart (5 attempts, 2s apart); triggers rollback and service restart on failure
 
 ---
 
@@ -171,15 +187,29 @@ http://<HONEYPOT_IP>:8081
 ```
 
 - **Live Stream:** Real-time attack telemetry via Server-Sent Events (SSE).
-- **Attack Telemetry:** Timestamp, Attacker IP, owner or organisation, PTR name when reverse DNS has one, Method, Host header (or the IP they connected to when the header is empty), Probed Path, User-Agent, and Nullroute status. A missing host does not drop the hit.
+- **Attack Telemetry:** Timestamp, Attacker IP, owner or organisation, PTR name when reverse DNS has one, Method, Host header (or the IP they connected to when the header is empty), Probed Path, Threat Category (`env_secret_probe`, `git_exposure`, `wordpress_probe`, `admin_panel`, `rce_exploit`, `unmapped_host`, `scanner_recon`), User-Agent, and Nullroute status. A missing host does not drop the hit.
+- **SIEM Export (`/api/export`):** Export recent attack events in JSON or CSV (`?format=json|csv&category=...&limit=...`) for external SIEM ingestion or reporting.
 - **Attacking ranges:** WHOIS prefix or route, organisation, hit count, distinct addresses, and the latest host next to the latest path. Nothing is emailed to abuse contacts.
 - **Attack feed:** Saved on disk and shown again after a restart or update. The MikroTik address list is still read from the router.
 - **Nginx import:** One pass over a pasted or uploaded access log. It does not follow the file. `10.0.0.0/24`, this honeypot's own addresses, and ordinary requests to a real site are skipped.
 - **AbuseIPDB:** Off until `abuseipdb_api_key` is set. One HTTPS report per address, category 21 (Web App Attack). A failed report does not undo the nullroute.
 - **Prefix nullroute:** A single address still blocks only that address. The WHOIS prefix is added only after 3 distinct addresses from it inside 15 minutes. `10.0.0.0/24` is never blocked.
-- **Top Targets:** Overview of most heavily targeted files and top scanning IPs.
+- **Top Targets:** Overview of most heavily targeted files, threat categories, and top scanning IPs.
 - **Manual Control:** Instantly block or unblock any IP in your MikroTik router with one click.
 - **RouterOS Health:** Displays live router board model, CPU load, and connection status.
+
+### Dashboard API Endpoints
+
+| Endpoint | Method | Purpose |
+|----------|--------|---------|
+| `/api/stats` | `GET` | Aggregate attack counts, top paths/UAs/IPs/categories, and synced router blocks |
+| `/api/events` | `GET` | Recent attack events (`?limit=50`) |
+| `/api/export` | `GET` | SIEM export in JSON or CSV (`?format=json\|csv&category=...&limit=1000`) |
+| `/api/ranges` | `GET` | Attacking WHOIS network ranges sorted by hit count |
+| `/api/stream` | `GET` | Real-time SSE stream of incoming attack events |
+| `/api/mikrotik/status` | `GET` | Live RouterOS REST API health and system resource status |
+| `/api/block` / `/api/unblock` | `POST` | Manually block or unblock an IP or CIDR (`{"ip": "...", "reason": "..."}`) |
+| `/api/import-log` | `POST` | One-pass Nginx access log import (multipart file or JSON `{"text": "..."}`) |
 
 ---
 

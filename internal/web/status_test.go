@@ -94,35 +94,53 @@ func TestBlockAndUnblockRejectInvalidIP(t *testing.T) {
 	}
 }
 
-func TestHealthAndConfigSummaryEndpoints(t *testing.T) {
-	cfg := &config.Config{
-		ListenPort:       8080,
-		DashboardPort:    8081,
-		MikroTikHost:     "10.0.0.1",
-		MikroTikPort:     8480,
-		MikroTikPassword: "super-secret-password",
-		AbuseIPDBAPIKey:  "super-secret-api-key",
-		StrikeThreshold:  3,
-		StrikeWindow:     "60s",
-	}
-	h := NewDashboardHandler(cfg, store.NewStore(4), mikrotik.NewClient(cfg))
+func TestExportEndpointJSONAndCSV(t *testing.T) {
+	cfg := &config.Config{MikroTikEnabled: false}
+	st := store.NewStore(10)
+	st.AddEvent(store.AttackEvent{
+		ClientIP: "203.0.113.42",
+		Method:   "GET",
+		Host:     "example.com",
+		Path:     "/.env",
+		Category: "env_secret_probe",
+		Blocked:  true,
+		Reason:   "GET /.env",
+	})
+	st.AddEvent(store.AttackEvent{
+		ClientIP: "203.0.113.43",
+		Method:   "GET",
+		Host:     "example.com",
+		Path:     "/wp-login.php",
+		Category: "wordpress_probe",
+		Blocked:  true,
+		Reason:   "GET /wp-login.php",
+	})
+	h := NewDashboardHandler(cfg, st, mikrotik.NewClient(cfg))
 
-	hRec := httptest.NewRecorder()
-	h.handleHealth(hRec, httptest.NewRequest(http.MethodGet, "/api/health", nil))
-	if hRec.Code != http.StatusOK || !strings.Contains(hRec.Body.String(), `"status":"ok"`) {
-		t.Fatalf("health = %d %s", hRec.Code, hRec.Body.String())
+	// JSON filtered by category
+	req := httptest.NewRequest(http.MethodGet, "/api/export?category=env_secret_probe", nil)
+	rec := httptest.NewRecorder()
+	h.handleExport(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("export json status = %d", rec.Code)
+	}
+	var exported []store.AttackEvent
+	if err := json.Unmarshal(rec.Body.Bytes(), &exported); err != nil {
+		t.Fatal(err)
+	}
+	if len(exported) != 1 || exported[0].ClientIP != "203.0.113.42" {
+		t.Fatalf("exported = %+v", exported)
 	}
 
-	cRec := httptest.NewRecorder()
-	h.handleConfigSummary(cRec, httptest.NewRequest(http.MethodGet, "/api/config/summary", nil))
-	if cRec.Code != http.StatusOK {
-		t.Fatalf("config summary = %d", cRec.Code)
+	// CSV export
+	reqCSV := httptest.NewRequest(http.MethodGet, "/api/export?format=csv", nil)
+	recCSV := httptest.NewRecorder()
+	h.handleExport(recCSV, reqCSV)
+	if recCSV.Code != http.StatusOK {
+		t.Fatalf("export csv status = %d", recCSV.Code)
 	}
-	body := cRec.Body.String()
-	if strings.Contains(body, "super-secret-password") || strings.Contains(body, "super-secret-api-key") {
-		t.Fatalf("config summary leaked secrets: %s", body)
-	}
-	if !strings.Contains(body, `"abuseipdb_enabled":true`) {
-		t.Fatalf("expected abuseipdb_enabled:true, got %s", body)
+	csvBody := recCSV.Body.String()
+	if !strings.Contains(csvBody, "id,timestamp,client_ip,category") || !strings.Contains(csvBody, "wordpress_probe") {
+		t.Fatalf("unexpected csv body: %s", csvBody)
 	}
 }

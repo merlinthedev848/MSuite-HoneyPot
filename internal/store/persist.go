@@ -43,6 +43,7 @@ func (s *Store) Load(path string) error {
 	s.uniqueIPs = make(map[string]int64)
 	s.pathStats = make(map[string]int64)
 	s.uaStats = make(map[string]int64)
+	s.categoryStats = make(map[string]int64)
 	s.ranges = make(map[string]*rangeAccum)
 	s.reported = make(map[string]struct{})
 	s.nextID = 0
@@ -58,6 +59,9 @@ func (s *Store) Load(path string) error {
 		s.pathStats[ev.Path]++
 		if ev.UserAgent != "" {
 			s.uaStats[ev.UserAgent]++
+		}
+		if ev.Category != "" {
+			s.categoryStats[ev.Category]++
 		}
 		s.events = append(s.events, ev)
 		s.noteRange(ev)

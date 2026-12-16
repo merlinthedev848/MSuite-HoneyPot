@@ -83,7 +83,7 @@ This downloads the latest prebuilt binary from MSuite Nexus (`MSUITE_NEXUS_URL`,
 ```bash
 MSUITE_NEXUS_KEY="your_nexus_api_key" bin/ckm-update --dry-run
 MSUITE_NEXUS_KEY="your_nexus_api_key" bin/ckm-update
-# Flags: --app-dir, --nexus-url, --nexus-key, --ref / --branch, --checksum, --dry-run
+# Flags: --app-dir, --nexus-url, --nexus-key, --ref / --branch, --checksum, --health-url, --dry-run
 ```
 `bin/ckm-update` downloads the tarball from MSuite Nexus, verifies `tar -tzf` integrity (and optional SHA-256 via `--checksum` or `X-MSuite-Checksum`), creates an automatic rollback backup, preserves `.env`, `config.json`, `state.json`, `data/`, `storage/`, `uploads/`, `*.db`, `*.sqlite*`, `*.log`, and `vendor/`, rebuilds `./cmd/msuite-honeypot` when `go` is installed on the host, and restarts active `msuite-honeypot` (OpenRC / Systemd), `docker compose`, or `pm2` services.
 
@@ -91,6 +91,7 @@ MSUITE_NEXUS_KEY="your_nexus_api_key" bin/ckm-update
 - `MSUITE_NEXUS_URL` — MSuite Nexus base URL (default `https://nexus.chriskendall.media`)
 - `MSUITE_NEXUS_KEY` — MSuite Nexus Bearer API key (required; also read from `.env` or `--nexus-key`)
 - `MSUITE_NEXUS_REF` — Git ref/branch to pull (default `main`)
+- `MSUITE_HEALTH_URL` / `--health-url <URL>` — Optional HTTP health-check URL polled after restart (5 attempts, 2s apart); triggers rollback and service restart on failure
 
 ---
 

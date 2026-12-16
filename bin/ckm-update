@@ -12,6 +12,7 @@ APP_DIR=""
 NEXUS_URL="${MSUITE_NEXUS_URL:-}"
 NEXUS_KEY="${MSUITE_NEXUS_KEY:-}"
 NEXUS_REF="${MSUITE_NEXUS_REF:-}"
+HEALTH_URL="${MSUITE_HEALTH_URL:-}"
 EXPECTED_CHECKSUM=""
 DRY_RUN=0
 
@@ -28,6 +29,7 @@ Options:
   --ref <REF>          Git ref, branch, or tag (default: main)
   --branch <BRANCH>    Alias for --ref
   --checksum <SHA256>  Expected SHA-256 hex digest of the downloaded archive
+  --health-url <URL>   Optional HTTP URL to poll after restart (default: MSUITE_HEALTH_URL)
   --dry-run            Validate configuration and show planned steps without modifying files
   -h, --help           Show this help message and exit
 
@@ -35,6 +37,7 @@ Environment variables:
   MSUITE_NEXUS_URL     MSuite Nexus base URL
   MSUITE_NEXUS_KEY     MSuite Nexus Bearer API key
   MSUITE_NEXUS_REF     Git ref/branch to pull (default: main)
+  MSUITE_HEALTH_URL    Optional HTTP health-check URL polled after restart (disabled if empty)
 EOF
 }
 
@@ -63,6 +66,11 @@ while [[ $# -gt 0 ]]; do
         --checksum)
             [[ $# -ge 2 ]] || { echo "[ckm-update] Error: --checksum requires a value" >&2; exit 2; }
             EXPECTED_CHECKSUM="$2"
+            shift 2
+            ;;
+        --health-url)
+            [[ $# -ge 2 ]] || { echo "[ckm-update] Error: --health-url requires a value" >&2; exit 2; }
+            HEALTH_URL="$2"
             shift 2
             ;;
         --dry-run)
@@ -114,6 +122,7 @@ load_dotenv() {
             MSUITE_NEXUS_URL) [[ -z "$NEXUS_URL" ]] && NEXUS_URL="$val" ;;
             MSUITE_NEXUS_KEY) [[ -z "$NEXUS_KEY" ]] && NEXUS_KEY="$val" ;;
             MSUITE_NEXUS_REF) [[ -z "$NEXUS_REF" ]] && NEXUS_REF="$val" ;;
+            MSUITE_HEALTH_URL) [[ -z "$HEALTH_URL" ]] && HEALTH_URL="$val" ;;
         esac
     done < "$env_file"
 }
@@ -169,6 +178,9 @@ rollback() {
     echo "[ckm-update] Error encountered (exit ${exit_code}); rolling back..." >&2
     if [[ "$BACKUP_CREATED" -eq 1 && -d "${BACKUP_DIR}/app" ]]; then
         tar -cf - -C "${BACKUP_DIR}/app" . | tar -xf - -C "$APP_DIR" || true
+        if [[ "${RESTART_ON_ROLLBACK:-0}" -eq 1 ]] && declare -F restart_services >/dev/null 2>&1; then
+            restart_services || true
+        fi
         echo "[ckm-update] Rollback restore completed from backup." >&2
     fi
     cleanup
@@ -324,6 +336,31 @@ restart_services() {
     fi
 }
 
+verify_health() {
+    local url="$1"
+    [[ -n "$url" ]] || return 0
+    printf '[ckm-update] Verifying service health at %s...\n' "$url"
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        if curl -fsS --max-time 5 "$url" >/dev/null 2>&1; then
+            printf '[ckm-update] Health check passed (attempt %d/5).\n' "$attempt"
+            return 0
+        fi
+        if [[ "$attempt" -lt 5 ]]; then
+            sleep 2
+        fi
+    done
+    return 1
+}
+
 restart_services
+
+if [[ -n "$HEALTH_URL" ]]; then
+    if ! verify_health "$HEALTH_URL"; then
+        echo "[ckm-update] Error: Health check failed for ${HEALTH_URL} after 5 attempts; rolling back..." >&2
+        RESTART_ON_ROLLBACK=1
+        false
+    fi
+fi
 
 echo "[ckm-update] Update completed successfully."

@@ -38,7 +38,7 @@ MIKROTIK_TIMEOUT="${MIKROTIK_TIMEOUT:-7d}"
 HONEYPOT_PORT="${HONEYPOT_PORT:-8080}"
 DASHBOARD_PORT="${DASHBOARD_PORT:-8081}"
 MSUITE_NEXUS_URL="${MSUITE_NEXUS_URL:-https://nexus.chriskendall.media}"
-MSUITE_NEXUS_KEY="${MSUITE_NEXUS_KEY:-msk_Y5bHTl6j3k1bDMxqvtk_d9uGLpIv77Emxzh1nC4U8VA}"
+MSUITE_NEXUS_KEY="${MSUITE_NEXUS_KEY:-}"
 MSUITE_NEXUS_REF="${MSUITE_NEXUS_REF:-main}"
 NEXUS_REPO="merlinthedev848/MSuite-HoneyPot"
 ROUTEROS_CONFIGURED=0
@@ -82,6 +82,10 @@ REPO_BASE="${MSUITE_NEXUS_URL}/v1/repos/${NEXUS_REPO}/raw"
 if [ -z "$MSUITE_NEXUS_KEY" ] && [ -t 0 ]; then
     read -s -rp "Enter MSuite Nexus API key (MSUITE_NEXUS_KEY): " MSUITE_NEXUS_KEY
     echo ""
+fi
+if [ -z "$MSUITE_NEXUS_KEY" ]; then
+    echo -e "${RED}[!] MSUITE_NEXUS_KEY is required (pass --nexus-key or set MSUITE_NEXUS_KEY).${NC}" >&2
+    exit 1
 fi
 
 # Architecture detection

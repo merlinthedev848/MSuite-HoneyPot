@@ -1,0 +1,329 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# MSuite-HoneyPot Nexus Updater (bin/ckm-update)
+# Downloads a verified archive from MSuite Nexus, preserves runtime data/configs,
+# rolls back automatically on error, builds with Go if available, and restarts services.
+
+NEXUS_REPO="merlinthedev848/MSuite-HoneyPot"
+SERVICE_NAME="MSuite-HoneyPot"
+
+APP_DIR=""
+NEXUS_URL="${MSUITE_NEXUS_URL:-}"
+NEXUS_KEY="${MSUITE_NEXUS_KEY:-}"
+NEXUS_REF="${MSUITE_NEXUS_REF:-}"
+EXPECTED_CHECKSUM=""
+DRY_RUN=0
+
+usage() {
+    cat <<'EOF'
+Usage: bin/ckm-update [OPTIONS]
+
+Update MSuite-HoneyPot from MSuite Nexus while preserving runtime data and configuration.
+
+Options:
+  --app-dir <PATH>     Target application root (default: parent of bin/)
+  --nexus-url <URL>    MSuite Nexus base URL (default: https://nexus.chriskendall.media)
+  --nexus-key <KEY>    MSuite Nexus API key (or set MSUITE_NEXUS_KEY / .env)
+  --ref <REF>          Git ref, branch, or tag (default: main)
+  --branch <BRANCH>    Alias for --ref
+  --checksum <SHA256>  Expected SHA-256 hex digest of the downloaded archive
+  --dry-run            Validate configuration and show planned steps without modifying files
+  -h, --help           Show this help message and exit
+
+Environment variables:
+  MSUITE_NEXUS_URL     MSuite Nexus base URL
+  MSUITE_NEXUS_KEY     MSuite Nexus Bearer API key
+  MSUITE_NEXUS_REF     Git ref/branch to pull (default: main)
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --app-dir)
+            [[ $# -ge 2 ]] || { echo "[ckm-update] Error: --app-dir requires a value" >&2; exit 2; }
+            APP_DIR="$2"
+            shift 2
+            ;;
+        --nexus-url)
+            [[ $# -ge 2 ]] || { echo "[ckm-update] Error: --nexus-url requires a value" >&2; exit 2; }
+            NEXUS_URL="$2"
+            shift 2
+            ;;
+        --nexus-key)
+            [[ $# -ge 2 ]] || { echo "[ckm-update] Error: --nexus-key requires a value" >&2; exit 2; }
+            NEXUS_KEY="$2"
+            shift 2
+            ;;
+        --ref|--branch)
+            [[ $# -ge 2 ]] || { echo "[ckm-update] Error: $1 requires a value" >&2; exit 2; }
+            NEXUS_REF="$2"
+            shift 2
+            ;;
+        --checksum)
+            [[ $# -ge 2 ]] || { echo "[ckm-update] Error: --checksum requires a value" >&2; exit 2; }
+            EXPECTED_CHECKSUM="$2"
+            shift 2
+            ;;
+        --dry-run)
+            DRY_RUN=1
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "[ckm-update] Error: Unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -z "$APP_DIR" ]]; then
+    APP_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+else
+    APP_DIR="$(cd "$APP_DIR" && pwd)"
+fi
+
+# Load .env safely (without executing arbitrary shell commands) if present
+load_dotenv() {
+    local env_file="${APP_DIR}/.env"
+    [[ -f "$env_file" ]] || return 0
+    local line key val
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"
+        [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
+        [[ "$line" == *"="* ]] || continue
+        key="${line%%=*}"
+        val="${line#*=}"
+        key="${key#"${key%%[![:space:]]*}"}"
+        key="${key%"${key##*[![:space:]]}"}"
+        val="${val#"${val%%[![:space:]]*}"}"
+        val="${val%"${val##*[![:space:]]}"}"
+        if [[ ${#val} -ge 2 ]]; then
+            if [[ "${val:0:1}" == '"' && "${val: -1}" == '"' ]]; then
+                val="${val:1:${#val}-2}"
+            elif [[ "${val:0:1}" == "'" && "${val: -1}" == "'" ]]; then
+                val="${val:1:${#val}-2}"
+            fi
+        fi
+        case "$key" in
+            MSUITE_NEXUS_URL) [[ -z "$NEXUS_URL" ]] && NEXUS_URL="$val" ;;
+            MSUITE_NEXUS_KEY) [[ -z "$NEXUS_KEY" ]] && NEXUS_KEY="$val" ;;
+            MSUITE_NEXUS_REF) [[ -z "$NEXUS_REF" ]] && NEXUS_REF="$val" ;;
+        esac
+    done < "$env_file"
+}
+
+load_dotenv
+
+NEXUS_URL="${NEXUS_URL:-https://nexus.chriskendall.media}"
+NEXUS_URL="${NEXUS_URL%/}"
+NEXUS_REF="${NEXUS_REF:-main}"
+
+if [[ -z "$NEXUS_KEY" ]]; then
+    echo "[ckm-update] Error: MSUITE_NEXUS_KEY is not set. Provide --nexus-key, set MSUITE_NEXUS_KEY, or add it to ${APP_DIR}/.env." >&2
+    exit 1
+fi
+
+for cmd in curl tar mktemp; do
+    if ! command -v "$cmd" >/dev/null 2>&1; then
+        echo "[ckm-update] Error: Required command '$cmd' not found." >&2
+        exit 1
+    fi
+done
+
+HOST_NAME="$(hostname 2>/dev/null || uname -n 2>/dev/null || echo unknown)"
+ARCHIVE_URL="${NEXUS_URL}/v1/repos/${NEXUS_REPO}/archive?ref=${NEXUS_REF}&format=tar"
+
+echo "[ckm-update] Repository : ${NEXUS_REPO}"
+echo "[ckm-update] Ref        : ${NEXUS_REF}"
+echo "[ckm-update] App Dir    : ${APP_DIR}"
+echo "[ckm-update] Nexus URL  : ${NEXUS_URL}"
+
+if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "[ckm-update] [dry-run] Would download: ${ARCHIVE_URL}"
+    echo "[ckm-update] [dry-run] Would verify tar -tzf integrity and optional SHA-256 checksum"
+    echo "[ckm-update] [dry-run] Would preserve: .env, config.json, state.json, data/, storage/, uploads/, *.db, *.sqlite*, *.log, vendor/"
+    echo "[ckm-update] [dry-run] Would run: go build -ldflags=\"-s -w\" -o msuite-honeypot ./cmd/msuite-honeypot (if go is present)"
+    echo "[ckm-update] [dry-run] Would restart active php*-fpm / systemd / openrc / docker compose / pm2 services"
+    exit 0
+fi
+
+WORK_DIR="$(mktemp -d)"
+ARCHIVE_FILE="${WORK_DIR}/release.tar.gz"
+HEADER_FILE="${WORK_DIR}/headers.txt"
+STAGE_DIR="${WORK_DIR}/stage"
+BACKUP_DIR="${WORK_DIR}/backup"
+BACKUP_CREATED=0
+
+cleanup() {
+    rm -rf "$WORK_DIR"
+}
+
+rollback() {
+    local exit_code=$?
+    echo "[ckm-update] Error encountered (exit ${exit_code}); rolling back..." >&2
+    if [[ "$BACKUP_CREATED" -eq 1 && -d "${BACKUP_DIR}/app" ]]; then
+        tar -cf - -C "${BACKUP_DIR}/app" . | tar -xf - -C "$APP_DIR" || true
+        echo "[ckm-update] Rollback restore completed from backup." >&2
+    fi
+    cleanup
+    exit "$exit_code"
+}
+
+trap rollback ERR
+trap cleanup EXIT
+
+echo "[ckm-update] Downloading archive from Nexus..."
+HTTP_CODE="$(curl -fsSL \
+    -D "$HEADER_FILE" \
+    -o "$ARCHIVE_FILE" \
+    -w "%{http_code}" \
+    -H "Authorization: Bearer ${NEXUS_KEY}" \
+    -H "X-MSuite-Service: ${SERVICE_NAME}" \
+    -H "X-MSuite-Host: ${HOST_NAME}" \
+    -H "X-MSuite-Version: ${NEXUS_REF}" \
+    "$ARCHIVE_URL")"
+
+if [[ "$HTTP_CODE" -lt 200 || "$HTTP_CODE" -ge 300 ]]; then
+    echo "[ckm-update] Error: Nexus returned HTTP ${HTTP_CODE}" >&2
+    exit 1
+fi
+
+echo "[ckm-update] Verifying archive integrity (tar -tzf)..."
+tar -tzf "$ARCHIVE_FILE" >/dev/null
+
+# Verify SHA-256 checksum if --checksum was provided or X-MSuite-Checksum header was returned
+HEADER_CHECKSUM="$(grep -i '^X-MSuite-Checksum:' "$HEADER_FILE" 2>/dev/null | head -n 1 | cut -d: -f2- | tr -d '[:space:]\r' || true)"
+HEADER_CHECKSUM="${HEADER_CHECKSUM#sha256=}"
+VERIFY_SUM="${EXPECTED_CHECKSUM:-$HEADER_CHECKSUM}"
+VERIFY_SUM="${VERIFY_SUM#sha256=}"
+
+if [[ -n "$VERIFY_SUM" ]]; then
+    if command -v sha256sum >/dev/null 2>&1; then
+        ACTUAL_SUM="$(sha256sum "$ARCHIVE_FILE" | awk '{print $1}')"
+    elif command -v shasum >/dev/null 2>&1; then
+        ACTUAL_SUM="$(shasum -a 256 "$ARCHIVE_FILE" | awk '{print $1}')"
+    else
+        echo "[ckm-update] Error: sha256sum/shasum not found to verify checksum." >&2
+        exit 1
+    fi
+    if [[ "${ACTUAL_SUM,,}" != "${VERIFY_SUM,,}" ]]; then
+        echo "[ckm-update] Error: SHA-256 mismatch! expected=${VERIFY_SUM} actual=${ACTUAL_SUM}" >&2
+        exit 1
+    fi
+    echo "[ckm-update] SHA-256 checksum verified: ${ACTUAL_SUM}"
+fi
+
+mkdir -p "$STAGE_DIR" "${BACKUP_DIR}/app"
+tar -xzf "$ARCHIVE_FILE" -C "$STAGE_DIR"
+
+# Detect single top-level directory inside tarball
+SRC_ROOT="$STAGE_DIR"
+TOP_ENTRIES=()
+while IFS= read -r -d '' entry; do
+    TOP_ENTRIES+=("$entry")
+done < <(find "$STAGE_DIR" -mindepth 1 -maxdepth 1 -print0)
+
+if [[ ${#TOP_ENTRIES[@]} -eq 1 && -d "${TOP_ENTRIES[0]}" ]]; then
+    SRC_ROOT="${TOP_ENTRIES[0]}"
+fi
+
+echo "[ckm-update] Creating rollback backup..."
+tar -cf - -C "$APP_DIR" \
+    --exclude='./.git' \
+    --exclude='./vendor' \
+    --exclude='./data' \
+    --exclude='./storage' \
+    --exclude='./uploads' \
+    . | tar -xf - -C "${BACKUP_DIR}/app"
+BACKUP_CREATED=1
+
+echo "[ckm-update] Applying update while preserving runtime state..."
+tar -cf - -C "$SRC_ROOT" \
+    --exclude='.git' \
+    --exclude='.env' \
+    --exclude='config.json' \
+    --exclude='state.json' \
+    --exclude='data' \
+    --exclude='storage' \
+    --exclude='uploads' \
+    --exclude='vendor' \
+    --exclude='*.db' \
+    --exclude='*.sqlite' \
+    --exclude='*.sqlite-*' \
+    --exclude='*.log' \
+    . | tar -xf - -C "$APP_DIR"
+
+if [[ -f "${APP_DIR}/bin/ckm-update" ]]; then
+    chmod +x "${APP_DIR}/bin/ckm-update" || true
+fi
+
+if command -v go >/dev/null 2>&1 && [[ -f "${APP_DIR}/go.mod" ]]; then
+    echo "[ckm-update] Building msuite-honeypot binary with go build..."
+    (cd "$APP_DIR" && CGO_ENABLED=0 go build -ldflags="-s -w" -o "${APP_DIR}/msuite-honeypot.new" ./cmd/msuite-honeypot)
+    chmod +x "${APP_DIR}/msuite-honeypot.new"
+    mv -f "${APP_DIR}/msuite-honeypot.new" "${APP_DIR}/msuite-honeypot"
+    if [[ -d /usr/local/bin && -w /usr/local/bin ]]; then
+        cp -f "${APP_DIR}/msuite-honeypot" /usr/local/bin/msuite-honeypot.new
+        chmod +x /usr/local/bin/msuite-honeypot.new
+        mv -f /usr/local/bin/msuite-honeypot.new /usr/local/bin/msuite-honeypot
+    fi
+fi
+
+restart_services() {
+    local restarted=0
+
+    # 1. OpenRC (Alpine LXC)
+    if command -v rc-service >/dev/null 2>&1 && [[ -x /etc/init.d/msuite-honeypot ]]; then
+        echo "[ckm-update] Restarting OpenRC service msuite-honeypot..."
+        rc-service msuite-honeypot restart && restarted=1 || true
+    fi
+
+    # 2. Systemd (msuite-honeypot and any active php*-fpm units)
+    if command -v systemctl >/dev/null 2>&1; then
+        if systemctl is-active --quiet msuite-honeypot 2>/dev/null; then
+            echo "[ckm-update] Restarting systemd service msuite-honeypot..."
+            systemctl restart msuite-honeypot && restarted=1 || true
+        fi
+
+        local unit
+        while IFS= read -r unit; do
+            [[ -n "$unit" ]] || continue
+            echo "[ckm-update] Reloading ${unit}..."
+            if systemctl reload "$unit" 2>/dev/null || systemctl restart "$unit" 2>/dev/null; then
+                restarted=1
+            fi
+        done < <(systemctl list-units --type=service --state=active --no-legend 'php*-fpm*' 2>/dev/null | awk '{print $1}')
+    fi
+
+    # 3. Docker Compose stack in APP_DIR
+    if [[ -f "${APP_DIR}/docker-compose.yml" || -f "${APP_DIR}/compose.yml" ]]; then
+        if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+            if (cd "$APP_DIR" && docker compose ps --status running -q 2>/dev/null | grep -q .); then
+                echo "[ckm-update] Restarting Docker Compose services..."
+                (cd "$APP_DIR" && docker compose restart) && restarted=1 || true
+            fi
+        fi
+    fi
+
+    # 4. PM2 processes if present
+    if command -v pm2 >/dev/null 2>&1; then
+        if pm2 list 2>/dev/null | grep -qi 'msuite-honeypot'; then
+            echo "[ckm-update] Reloading PM2 service..."
+            pm2 reload all && restarted=1 || true
+        fi
+    fi
+
+    if [[ "$restarted" -eq 0 ]]; then
+        echo "[ckm-update] No active systemd/openrc/php*-fpm/docker/pm2 service required restart (or insufficient privileges)."
+    fi
+}
+
+restart_services
+
+echo "[ckm-update] Update completed successfully."

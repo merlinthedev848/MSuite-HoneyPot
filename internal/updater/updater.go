@@ -13,7 +13,7 @@ import (
 
 const (
 	DefaultNexusURL = "https://nexus.chriskendall.media"
-	DefaultNexusKey = "msk_Y5bHTl6j3k1bDMxqvtk_d9uGLpIv77Emxzh1nC4U8VA"
+	DefaultNexusKey = ""
 	DefaultNexusRef = "main"
 	RepoName        = "merlinthedev848/MSuite-HoneyPot"
 )
@@ -39,6 +39,9 @@ func RunUpdate() error {
 	}
 	if env := os.Getenv("MSUITE_NEXUS_REF"); env != "" {
 		cfg.NexusRef = env
+	}
+	if cfg.NexusKey == "" {
+		return fmt.Errorf("MSUITE_NEXUS_KEY is not set; set MSUITE_NEXUS_KEY before running update")
 	}
 
 	arch := runtime.GOARCH

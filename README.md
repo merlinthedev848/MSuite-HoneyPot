@@ -50,16 +50,19 @@
 Run this command on your **Proxmox host**, **Alpine LXC**, or **Debian/Ubuntu VM** using MSuite Nexus:
 
 ```bash
-curl -fsSL -H "Authorization: Bearer msk_Y5bHTl6j3k1bDMxqvtk_d9uGLpIv77Emxzh1nC4U8VA" \
-  "https://nexus.chriskendall.media/v1/repos/merlinthedev848/MSuite-HoneyPot/raw/install.sh?ref=main" | bash
+export MSUITE_NEXUS_KEY="your_nexus_api_key"
+curl -fsSL -H "Authorization: Bearer ${MSUITE_NEXUS_KEY}" \
+  "https://nexus.chriskendall.media/v1/repos/merlinthedev848/MSuite-HoneyPot/raw/install.sh?ref=main" | MSUITE_NEXUS_KEY="${MSUITE_NEXUS_KEY}" bash
 ```
 
 > **Proxmox VE Auto-Detection:** If run directly on your Proxmox VE host, the installer will ask if you want it to **automatically provision a dedicated Alpine LXC container** (ID auto-assigned, 128MB RAM, 1GB disk, OpenRC service auto-configured) with **zero manual steps**!
 
 #### Or Non-Interactive (with flags):
 ```bash
-curl -fsSL -H "Authorization: Bearer msk_Y5bHTl6j3k1bDMxqvtk_d9uGLpIv77Emxzh1nC4U8VA" \
+export MSUITE_NEXUS_KEY="your_nexus_api_key"
+curl -fsSL -H "Authorization: Bearer ${MSUITE_NEXUS_KEY}" \
   "https://nexus.chriskendall.media/v1/repos/merlinthedev848/MSuite-HoneyPot/raw/install.sh?ref=main" | bash -s -- \
+  --nexus-key "${MSUITE_NEXUS_KEY}" \
   --mikrotik 10.0.0.1 \
   --port 8480 \
   --user admin \
@@ -69,13 +72,25 @@ curl -fsSL -H "Authorization: Bearer msk_Y5bHTl6j3k1bDMxqvtk_d9uGLpIv77Emxzh1nC4
 ```
 
 ### 🔄 Updating MSuite-HoneyPot
-To update the honeypot binary to the latest version from Nexus at any time, run:
 
+**Option A — Self-update binary (compiled hosts):**
 ```bash
-msuite-honeypot update
+MSUITE_NEXUS_KEY="your_nexus_api_key" msuite-honeypot update
 ```
+This downloads the latest prebuilt binary from MSuite Nexus (`MSUITE_NEXUS_URL`, default `https://nexus.chriskendall.media`), validates it, atomically replaces `/usr/local/bin/msuite-honeypot`, and restarts the OpenRC / Systemd service.
 
-This downloads the latest binary from MSuite Nexus, validates it, atomically replaces `/usr/local/bin/msuite-honeypot`, and restarts the OpenRC / Systemd service.
+**Option B — Source/archive rollout (`bin/ckm-update`):**
+```bash
+MSUITE_NEXUS_KEY="your_nexus_api_key" bin/ckm-update --dry-run
+MSUITE_NEXUS_KEY="your_nexus_api_key" bin/ckm-update
+# Flags: --app-dir, --nexus-url, --nexus-key, --ref / --branch, --checksum, --dry-run
+```
+`bin/ckm-update` downloads the tarball from MSuite Nexus, verifies `tar -tzf` integrity (and optional SHA-256 via `--checksum` or `X-MSuite-Checksum`), creates an automatic rollback backup, preserves `.env`, `config.json`, `state.json`, `data/`, `storage/`, `uploads/`, `*.db`, `*.sqlite*`, `*.log`, and `vendor/`, rebuilds `./cmd/msuite-honeypot` when `go` is installed on the host, and restarts active `msuite-honeypot` (OpenRC / Systemd), `docker compose`, or `pm2` services.
+
+**Updater Environment Variables:**
+- `MSUITE_NEXUS_URL` — MSuite Nexus base URL (default `https://nexus.chriskendall.media`)
+- `MSUITE_NEXUS_KEY` — MSuite Nexus Bearer API key (required; also read from `.env` or `--nexus-key`)
+- `MSUITE_NEXUS_REF` — Git ref/branch to pull (default `main`)
 
 ---
 

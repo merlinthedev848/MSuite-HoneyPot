@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 )
 
@@ -31,6 +32,13 @@ func RunUpdate() error {
 		NexusRef: DefaultNexusRef,
 	}
 
+	// Match bin/ckm-update: values from the process environment win, then
+	// .env files next to the working directory or the executable are read.
+	loadDotEnv(".env")
+	if execPath, err := os.Executable(); err == nil {
+		loadDotEnv(filepath.Join(filepath.Dir(execPath), ".env"))
+	}
+
 	if env := os.Getenv("MSUITE_NEXUS_URL"); env != "" {
 		cfg.NexusURL = env
 	}
@@ -41,7 +49,7 @@ func RunUpdate() error {
 		cfg.NexusRef = env
 	}
 	if cfg.NexusKey == "" {
-		return fmt.Errorf("MSUITE_NEXUS_KEY is not set; set MSUITE_NEXUS_KEY before running update")
+		return fmt.Errorf("MSUITE_NEXUS_KEY is not set; export it or put MSUITE_NEXUS_KEY=... in .env before running update")
 	}
 
 	arch := runtime.GOARCH
@@ -108,6 +116,10 @@ func RunUpdate() error {
 		_ = os.Remove(tempPath)
 		return fmt.Errorf("downloaded file is unusually small (%d bytes), aborting replacement", copied)
 	}
+	if err := verifyELF(tempPath, arch); err != nil {
+		_ = os.Remove(tempPath)
+		return fmt.Errorf("%w, aborting replacement", err)
+	}
 
 	fmt.Printf("[Nexus] Downloaded %.2f MB. Installing to %s...\n", float64(copied)/(1024*1024), execPath)
 
@@ -145,5 +157,58 @@ func RunUpdate() error {
 		fmt.Println("[✔] Binary updated successfully. Please restart your honeypot service.")
 	}
 
+	return nil
+}
+
+// loadDotEnv reads KEY=VALUE lines from path into the environment without
+// overriding variables that are already set. A missing file is ignored.
+func loadDotEnv(path string) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		value = strings.Trim(strings.TrimSpace(value), `"'`)
+		if key == "" || os.Getenv(key) != "" {
+			continue
+		}
+		_ = os.Setenv(key, value)
+	}
+}
+
+// verifyELF refuses to install a download that is not a 64-bit Linux
+// executable for the architecture being replaced. An HTML error page would
+// otherwise overwrite the running binary and take the service down.
+func verifyELF(path, arch string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	header := make([]byte, 20)
+	if _, err := io.ReadFull(f, header); err != nil {
+		return fmt.Errorf("downloaded file is too small to be a binary: %w", err)
+	}
+	if header[0] != 0x7f || header[1] != 'E' || header[2] != 'L' || header[3] != 'F' {
+		return fmt.Errorf("downloaded file is not an ELF binary")
+	}
+	if header[4] != 2 {
+		return fmt.Errorf("downloaded binary is not 64-bit")
+	}
+	machine := uint16(header[18]) | uint16(header[19])<<8
+	want := map[string]uint16{"amd64": 62, "arm64": 183}[arch]
+	if want != 0 && machine != want {
+		return fmt.Errorf("downloaded binary targets machine %d, want %d (%s)", machine, want, arch)
+	}
 	return nil
 }

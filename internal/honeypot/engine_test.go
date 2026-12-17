@@ -90,6 +90,20 @@ func TestExtractClientIPRequiresTrustedProxy(t *testing.T) {
 	}
 }
 
+func TestExtractClientIPIgnoresSpoofedLeftmostXFF(t *testing.T) {
+	_, trusted, _ := net.ParseCIDR("10.0.0.0/8")
+	cfg := &config.Config{ParsedProxies: []*net.IPNet{trusted}}
+	eng := NewEngine(cfg, nil, store.NewStore(4), nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/.env", nil)
+	req.RemoteAddr = "10.0.0.2:44321"
+	// A client can prepend anything; the proxy appends the address it saw.
+	req.Header.Set("X-Forwarded-For", "1.2.3.4, 198.51.100.77")
+	if got := eng.ExtractClientIP(req); got != "198.51.100.77" {
+		t.Fatalf("spoofed leftmost XFF was trusted: got %q, want 198.51.100.77", got)
+	}
+}
+
 type fakeBlocker struct {
 	blocked []string
 }

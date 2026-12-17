@@ -66,7 +66,7 @@ func (h *DashboardHandler) handleHealth(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"status":  "ok",
-		"version": "1.2.1",
+		"version": "1.3.0",
 	})
 }
 
@@ -172,18 +172,18 @@ func (h *DashboardHandler) handleExport(w http.ResponseWriter, r *http.Request) 
 			_ = cw.Write([]string{
 				strconv.FormatInt(ev.ID, 10),
 				ev.Timestamp.UTC().Format(time.RFC3339),
-				ev.ClientIP,
-				ev.Category,
-				ev.Method,
-				ev.Host,
-				ev.Path,
-				ev.UserAgent,
+				csvSafe(ev.ClientIP),
+				csvSafe(ev.Category),
+				csvSafe(ev.Method),
+				csvSafe(ev.Host),
+				csvSafe(ev.Path),
+				csvSafe(ev.UserAgent),
 				strconv.FormatBool(ev.Blocked),
-				ev.Org,
-				ev.ASN,
-				ev.Country,
-				ev.CIDR,
-				ev.Reason,
+				csvSafe(ev.Org),
+				csvSafe(ev.ASN),
+				csvSafe(ev.Country),
+				csvSafe(ev.CIDR),
+				csvSafe(ev.Reason),
 			})
 		}
 		cw.Flush()
@@ -192,6 +192,20 @@ func (h *DashboardHandler) handleExport(w http.ResponseWriter, r *http.Request) 
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(events)
+}
+
+// csvSafe neutralizes spreadsheet formula injection. Attacker-controlled
+// fields (path, user agent, ...) are exported verbatim otherwise, and a cell
+// starting with =, +, - or @ runs as a formula when opened in Excel.
+func csvSafe(value string) string {
+	if value == "" {
+		return value
+	}
+	switch value[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + value
+	}
+	return value
 }
 
 func (h *DashboardHandler) handleStream(w http.ResponseWriter, r *http.Request) {

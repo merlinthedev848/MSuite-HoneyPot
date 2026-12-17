@@ -82,21 +82,23 @@ func (e *Engine) ExtractClientIP(r *http.Request) string {
 
 		// 3. X-Forwarded-For (can be comma-separated: client, proxy1, proxy2)
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			// Walk from the right: the nearest hop is the only entry our
+			// trusted proxy actually saw. Leftmost values are client-supplied
+			// and can be spoofed to frame another address.
 			parts := strings.Split(xff, ",")
-			for _, p := range parts {
-				trimmed := strings.TrimSpace(p)
-				ip := net.ParseIP(trimmed)
-				if ip != nil {
-					// We want the client IP (first public IP or leftmost non-private IP)
-					if !e.cfg.IsWhitelisted(ip) {
-						return trimmed
-					}
+			for i := len(parts) - 1; i >= 0; i-- {
+				ip := net.ParseIP(strings.TrimSpace(parts[i]))
+				if ip == nil || e.isTrustedProxy(ip) {
+					continue
 				}
+				return ip.String()
 			}
-			// If all were private or only 1 exists:
-			first := strings.TrimSpace(parts[0])
-			if net.ParseIP(first) != nil {
-				return first
+			// All hops were trusted proxies or unparseable: keep the first
+			// valid address so the event is still attributed to something.
+			for _, p := range parts {
+				if ip := net.ParseIP(strings.TrimSpace(p)); ip != nil {
+					return ip.String()
+				}
 			}
 		}
 	}

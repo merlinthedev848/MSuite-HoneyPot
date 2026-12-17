@@ -41,7 +41,7 @@ func Apply(sum Summary, block Blocker, st *store.Store) Result {
 		if block != nil {
 			err = block.BlockIP(c.IP, reason)
 		}
-		blocked := err == nil
+		blocked := block != nil && err == nil
 		if err != nil {
 			out.Failed++
 			log.Printf("[Import] Could not block %s: %v", c.IP, err)

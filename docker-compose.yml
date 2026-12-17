@@ -18,4 +18,10 @@ services:
       - MIKROTIK_LIST=MSuite-Blacklist
       - MIKROTIK_TIMEOUT=7d
     volumes:
-      - ./config.json:/etc/msuite-honeypot/config.json:ro
+      # Read-write: whitelist and DO NOT BLOCK LAN changes made in the
+      # dashboard are persisted back to this config file.
+      - ./config.json:/etc/msuite-honeypot/config.json
+      - honeypot-state:/var/lib/msuite-honeypot
+
+volumes:
+  honeypot-state:

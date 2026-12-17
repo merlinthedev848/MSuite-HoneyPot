@@ -50,7 +50,7 @@ func main() {
 			}
 			return
 		case "version", "-version", "--version", "-v":
-			fmt.Println("MSuite-HoneyPot version 1.2.1 (Nexus: " + updater.DefaultNexusRef + ")")
+			fmt.Println("MSuite-HoneyPot version 1.3.0 (Nexus: " + updater.DefaultNexusRef + ")")
 			return
 		}
 	}
@@ -184,7 +184,7 @@ func runImport(cfg *config.Config, mt *mikrotik.Client, st *store.Store) error {
 		reader = f
 		log.Printf("[Import] Reading %s once", path)
 	}
-	sum := nginxlog.Summarize(reader, cfg.OwnAddresses, cfg.ParsedWhitelist)
+	sum := nginxlog.Summarize(reader, cfg.OwnAddresses, cfg.ProtectedNets())
 	result := nginxlog.Apply(sum, mt, st)
 	log.Printf("[Import] imported %d, failed %d, skipped local %d, own %d, whitelist %d, normal %d, unparsed %d",
 		result.Imported, result.Failed, result.SkippedLocal, result.SkippedOwn, result.SkippedWhitelist, result.SkippedNormal, result.Unparsed)

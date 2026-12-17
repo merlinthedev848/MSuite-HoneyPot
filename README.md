@@ -196,7 +196,7 @@ http://<HONEYPOT_IP>:8081
 - **Prefix nullroute:** A single address still blocks only that address. The WHOIS prefix is added only after 3 distinct addresses from it inside 15 minutes. `10.0.0.0/24` is never blocked.
 - **Top Targets:** Overview of most heavily targeted files, threat categories, and top scanning IPs.
 - **Manual Control:** Instantly block or unblock any IP in your MikroTik router with one click. Search the live MikroTik nullroute list by IP, IPv4 CIDR, timeout or comment (matches addresses inside CIDR entries too), then remove or whitelist any result directly from the filtered list.
-- **Automatic Nginx Log Tailing:** When `nginx_auto_import` is on (default), the service follows `nginx_access_log`, nullroutes probe addresses as lines are appended, and survives log rotation and truncation. It starts at the end of an existing file; use the Import tab to process history.
+- **Automatic Nginx Log Tailing:** When `nginx_auto_import` is on (default), the service follows `nginx_access_log`, nullroutes probe addresses as lines are appended, and survives log rotation and truncation. It starts at the end of an existing file; use the Import tab to process history. If the log lives on another server, set `nginx_ssh_target` (e.g. `root@10.0.0.50`) and optionally `nginx_ssh_key`: the honeypot then runs `tail -F` over SSH and reconnects automatically. Key-based auth must already work for the service user.
 - **Dashboard Analytics & Search:** 24-hour attack timeline, top countries and categories, checkbox selection with bulk block/whitelist/unblock, and a per-IP drill-down with full event history and router-block state.
 - **Dashboard Auth:** Set `dashboard_token` (or `MSUITE_DASHBOARD_TOKEN`) to require HTTP Basic (token as password) or `Authorization: Bearer`. An empty token leaves the dashboard open, so keep it on a management network.
 - **Alerting & Metrics:** New nullroutes can notify a webhook (Slack/Discord style) and/or Telegram, throttled by `alert_min_interval`. Prometheus metrics are served at `/metrics`.
@@ -252,6 +252,8 @@ Located at `/etc/msuite-honeypot/config.json`:
   "range_block_window": "15m",
   "do_not_block_lan": true,
   "nginx_auto_import": true,
+  "nginx_ssh_target": "",
+  "nginx_ssh_key": "",
   "dashboard_token": "",
   "alert_webhook_url": "",
   "alert_telegram_token": "",

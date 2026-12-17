@@ -52,7 +52,7 @@ func main() {
 			}
 			return
 		case "version", "-version", "--version", "-v":
-			fmt.Println("MSuite-HoneyPot version 1.4.0 (Nexus: " + updater.DefaultNexusRef + ")")
+			fmt.Println("MSuite-HoneyPot version 1.5.0 (Nexus: " + updater.DefaultNexusRef + ")")
 			return
 		}
 	}
@@ -141,15 +141,19 @@ func main() {
 	watchCtx, stopWatch := context.WithCancel(context.Background())
 	defer stopWatch()
 	if cfg.NginxAutoImport {
-		go func() {
-			nginxlog.FollowLog(watchCtx, cfg.NginxAccessLog, 2*time.Second, func(line string) {
-				sum := nginxlog.Summarize(strings.NewReader(line), cfg.OwnAddresses, cfg.ProtectedNets())
-				res := nginxlog.Apply(sum, mt, st)
-				if res.Imported > 0 {
-					log.Printf("[Nginx Tail] Nullrouted %s", strings.Join(res.IPs, ", "))
-				}
-			})
-		}()
+		processLine := func(line string) {
+			sum := nginxlog.Summarize(strings.NewReader(line), cfg.OwnAddresses, cfg.ProtectedNets())
+			res := nginxlog.Apply(sum, mt, st)
+			if res.Imported > 0 {
+				log.Printf("[Nginx Tail] Nullrouted %s", strings.Join(res.IPs, ", "))
+			}
+		}
+		if strings.TrimSpace(cfg.NginxSSHTarget) != "" {
+			log.Printf("[Config] Nginx log source: %s:%s over ssh", cfg.NginxSSHTarget, cfg.NginxAccessLog)
+			go nginxlog.FollowSSH(watchCtx, cfg.NginxSSHTarget, cfg.NginxSSHKey, cfg.NginxAccessLog, processLine)
+		} else {
+			go nginxlog.FollowLog(watchCtx, cfg.NginxAccessLog, 2*time.Second, processLine)
+		}
 	}
 
 	// 3c. Alerting: one throttled message per new nullroute, fanned out from

@@ -104,7 +104,7 @@ func (h *DashboardHandler) handleHealth(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"status":  "ok",
-		"version": "1.4.0",
+		"version": "1.5.0",
 	})
 }
 
@@ -127,6 +127,7 @@ func (h *DashboardHandler) handleConfigSummary(w http.ResponseWriter, r *http.Re
 		"do_not_block_lan":    h.cfg.DoNotBlockLANEnabled(),
 		"nginx_auto_import":   h.cfg.NginxAutoImport,
 		"nginx_access_log":    h.cfg.NginxAccessLog,
+		"nginx_ssh_target":    h.cfg.NginxSSHTarget,
 		"auth_enabled":        strings.TrimSpace(h.cfg.DashboardToken) != "",
 		"alerting_enabled":    strings.TrimSpace(h.cfg.AlertWebhookURL) != "" || (strings.TrimSpace(h.cfg.AlertTelegramToken) != "" && strings.TrimSpace(h.cfg.AlertTelegramChatID) != ""),
 		"trusted_proxy_count": len(h.cfg.TrustedProxies),
@@ -813,7 +814,7 @@ func (h *DashboardHandler) handleMetrics(w http.ResponseWriter, r *http.Request)
 	write("msuite_honeypot_uptime_seconds %.0f\n", time.Since(h.started).Seconds())
 	write("# HELP msuite_honeypot_build_info Build information.\n")
 	write("# TYPE msuite_honeypot_build_info gauge\n")
-	write("msuite_honeypot_build_info{version=\"1.4.0\"} 1\n")
+	write("msuite_honeypot_build_info{version=\"1.5.0\"} 1\n")
 	for ip, hits := range stats.TopIPs {
 		write("msuite_honeypot_top_source_ip{ip=\"%s\"} %d\n", metricLabel(ip), hits)
 	}

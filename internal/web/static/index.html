@@ -1368,7 +1368,7 @@
                     <span class="pulse-dot"></span>
                     <span>Engine Active</span>
                 </span>
-                <span class="version-badge">v1.4.0</span>
+                <span class="version-badge">v1.5.0</span>
             </div>
         </aside>
 
@@ -2767,7 +2767,7 @@
                         ['Range Nullroute Floor', (cfg.range_block_min_ips || 3) + ' IPs in ' + (cfg.range_block_window || '15m')],
                         ['Whitelisted CIDRs', String(cfg.whitelist_count || 0)],
                         ['DO NOT BLOCK LAN', cfg.do_not_block_lan ? 'Enabled' : 'Disabled'],
-                        ['Nginx Auto-Import', cfg.nginx_auto_import ? ('Watching ' + (cfg.nginx_access_log || '')) : 'Disabled'],
+                        ['Nginx Auto-Import', cfg.nginx_auto_import ? ((cfg.nginx_ssh_target ? 'Remote ' + cfg.nginx_ssh_target + ':' : 'Watching ') + (cfg.nginx_access_log || '')) : 'Disabled'],
                         ['Dashboard Auth', cfg.auth_enabled ? 'Token required' : 'Open (management network only)'],
                         ['Alerting', cfg.alerting_enabled ? 'Enabled' : 'Disabled'],
                         ['Metrics Endpoint', '/metrics'],

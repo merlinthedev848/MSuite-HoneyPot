@@ -60,6 +60,8 @@ type Config struct {
 	// often lives on a different machine.
 	NginxAccessLog  string   `json:"nginx_access_log"`
 	NginxAutoImport bool     `json:"nginx_auto_import"`
+	NginxSSHTarget  string   `json:"nginx_ssh_target"`
+	NginxSSHKey     string   `json:"nginx_ssh_key"`
 	OwnAddresses    []string `json:"own_addresses"`
 
 	// Attack feed and AbuseIPDB "already reported" set. Empty key keeps reports off.
@@ -245,6 +247,12 @@ func LoadConfig() (*Config, error) {
 	}
 	if v := os.Getenv("MSUITE_DASHBOARD_TOKEN"); v != "" {
 		cfg.DashboardToken = v
+	}
+	if v := os.Getenv("MSUITE_NGINX_SSH_TARGET"); v != "" {
+		cfg.NginxSSHTarget = v
+	}
+	if v := os.Getenv("MSUITE_NGINX_SSH_KEY"); v != "" {
+		cfg.NginxSSHKey = v
 	}
 	if v := os.Getenv("MSUITE_ALERT_WEBHOOK_URL"); v != "" {
 		cfg.AlertWebhookURL = v

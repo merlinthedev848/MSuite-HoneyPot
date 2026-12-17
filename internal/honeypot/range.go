@@ -6,6 +6,8 @@ import (
 	"net"
 	"strings"
 	"time"
+
+	"github.com/merlinthedev848/msuite-honeypot/internal/config"
 )
 
 func (e *Engine) considerPrefix(cidr string, whitelisted bool) {
@@ -55,6 +57,9 @@ func PrefixToBlock(cidr string, distinct, min int) (string, bool) {
 		return "", false
 	}
 	if bits == 128 && (ones < 64 || ones >= 128) {
+		return "", false
+	}
+	if config.IsLANIP(network.IP) {
 		return "", false
 	}
 	if lanNet != nil && (network.Contains(lanNet.IP) || lanNet.Contains(network.IP)) {

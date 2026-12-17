@@ -28,6 +28,11 @@ func TestPrefixToBlockFloorAndLAN(t *testing.T) {
 	if _, ok := PrefixToBlock("10.0.0.0/16", 10, 3); ok {
 		t.Fatal("a prefix that contains 10.0.0.0/24 must not be blocked")
 	}
+	for _, lan := range []string{"192.168.1.0/24", "172.16.5.0/24", "10.20.30.0/24", "fd00:1234::/64", "fe80::/64"} {
+		if _, ok := PrefixToBlock(lan, 10, 3); ok {
+			t.Fatalf("LAN prefix %s must never be blocked", lan)
+		}
+	}
 	if _, ok := PrefixToBlock("20.80.0.0/12", 5, 3); ok {
 		t.Fatal("a prefix broader than /24 must not be blocked")
 	}

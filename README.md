@@ -196,6 +196,8 @@ http://<HONEYPOT_IP>:8081
 - **Prefix nullroute:** A single address still blocks only that address. The WHOIS prefix is added only after 3 distinct addresses from it inside 15 minutes. `10.0.0.0/24` is never blocked.
 - **Top Targets:** Overview of most heavily targeted files, threat categories, and top scanning IPs.
 - **Manual Control:** Instantly block or unblock any IP in your MikroTik router with one click.
+- **Whitelist Button:** Whitelist an IP or CIDR from the Manual Nullroute card, any nullrouted entry, top scanning IPs, or the event inspector. Whitelisting persists to `config.json`, skips future strikes, and removes any overlapping MikroTik address-list entries.
+- **DO NOT BLOCK LAN:** Toggle button (ON by default) that protects `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8`, `169.254.0.0/16`, `::1/128`, `fc00::/7` and `fe80::/10` from manual and automatic nullroutes. Manual blocks that overlap a LAN or whitelisted range are refused, and enabling the toggle removes any protected entries already on the router.
 - **RouterOS Health:** Displays live router board model, CPU load, and connection status.
 
 ### Dashboard API Endpoints
@@ -208,7 +210,10 @@ http://<HONEYPOT_IP>:8081
 | `/api/ranges` | `GET` | Attacking WHOIS network ranges sorted by hit count |
 | `/api/stream` | `GET` | Real-time SSE stream of incoming attack events |
 | `/api/mikrotik/status` | `GET` | Live RouterOS REST API health and system resource status |
-| `/api/block` / `/api/unblock` | `POST` | Manually block or unblock an IP or CIDR (`{"ip": "...", "reason": "..."}`) |
+| `/api/block` / `/api/unblock` | `POST` | Manually block or unblock an IP or CIDR (`{"ip": "...", "reason": "..."}`). Blocks overlapping LAN or whitelisted ranges are refused with `403`. |
+| `/api/whitelist` | `GET` / `POST` | List the whitelist and DO NOT BLOCK LAN state, or whitelist an IP/CIDR (`{"ip": "..."}`) and remove overlapping router blocks |
+| `/api/unwhitelist` | `POST` | Remove an exact whitelist entry (`{"ip": "..."}`) |
+| `/api/lan-protection` | `POST` | Toggle DO NOT BLOCK LAN (`{"enabled": true\|false}`) and clear protected router entries when enabled |
 | `/api/import-log` | `POST` | One-pass Nginx access log import (multipart file or JSON `{"text": "..."}`) |
 
 ---
@@ -236,6 +241,7 @@ Located at `/etc/msuite-honeypot/config.json`:
   "abuseipdb_api_key": "",
   "range_block_min_ips": 3,
   "range_block_window": "15m",
+  "do_not_block_lan": true,
   "whitelist_subnets": [
     "127.0.0.0/8",
     "::1/128",
@@ -246,7 +252,7 @@ Located at `/etc/msuite-honeypot/config.json`:
 }
 ```
 
-> **Safety Whitelist:** RFC1918 private subnets are whitelisted by default, ensuring your internal LAN and Proxmox node IPs can never be accidentally blacklisted.
+> **Safety Whitelist:** RFC1918 private subnets are whitelisted by default, ensuring your internal LAN and Proxmox node IPs can never be accidentally blacklisted. `do_not_block_lan` (default `true`) enforces LAN, loopback and link-local protection even if `whitelist_subnets` is edited. Whitelist and DO NOT BLOCK LAN changes made in the dashboard are saved back to the config file the service was started with; env/flag-only deployments keep them in memory until restart.
 
 Import a log that lives on another machine, once:
 

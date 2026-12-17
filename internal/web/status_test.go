@@ -2,10 +2,14 @@ package web
 
 import (
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/merlinthedev848/msuite-honeypot/internal/config"
@@ -142,5 +146,174 @@ func TestExportEndpointJSONAndCSV(t *testing.T) {
 	csvBody := recCSV.Body.String()
 	if !strings.Contains(csvBody, "id,timestamp,client_ip,category") || !strings.Contains(csvBody, "wordpress_probe") {
 		t.Fatalf("unexpected csv body: %s", csvBody)
+	}
+}
+
+func TestManualBlockRefusesLANAndWhitelistedTargets(t *testing.T) {
+	cfg := &config.Config{MikroTikEnabled: false, DoNotBlockLAN: true}
+	h := NewDashboardHandler(cfg, store.NewStore(4), mikrotik.NewClient(cfg))
+
+	postBlock := func(ip string) (int, map[string]any) {
+		req := httptest.NewRequest(http.MethodPost, "/api/block", strings.NewReader(`{"ip":"`+ip+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.handleBlock(rec, req)
+		var body map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &body)
+		return rec.Code, body
+	}
+
+	for _, ip := range []string{"10.0.0.5", "192.168.1.50", "172.20.1.10", "192.168.1.0/24"} {
+		code, body := postBlock(ip)
+		if code != http.StatusForbidden || body["protected"] != true {
+			t.Fatalf("block %s returned %d %v, want 403 protected", ip, code, body)
+		}
+	}
+
+	if _, _, err := cfg.AddWhitelistEntry("203.0.113.0/24"); err != nil {
+		t.Fatal(err)
+	}
+	code, body := postBlock("203.0.113.10")
+	if code != http.StatusForbidden || body["protected"] != true {
+		t.Fatalf("block inside whitelist returned %d %v, want 403 protected", code, body)
+	}
+	if code, body := postBlock("198.51.100.25"); code != http.StatusOK || body["status"] != "blocked" {
+		t.Fatalf("public block returned %d %v, want 200 blocked", code, body)
+	}
+}
+
+func TestWhitelistAndLANProtectionEndpoints(t *testing.T) {
+	var mu sync.Mutex
+	blocks := map[string]string{"*1": "203.0.113.10", "*2": "198.51.100.7", "*3": "10.0.0.5"}
+	deleted := []string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/rest/ip/firewall/address-list":
+			addrFilter := r.URL.Query().Get("address")
+			items := make([]map[string]string, 0)
+			for id, addr := range blocks {
+				if addrFilter != "" && addr != addrFilter {
+					continue
+				}
+				items = append(items, map[string]string{".id": id, "list": "MSuite-Blacklist", "address": addr, "timeout": "7d"})
+			}
+			_ = json.NewEncoder(w).Encode(items)
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/rest/ip/firewall/address-list/"):
+			id := strings.TrimPrefix(r.URL.Path, "/rest/ip/firewall/address-list/")
+			deleted = append(deleted, id)
+			delete(blocks, id)
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPut && r.URL.Path == "/rest/ip/firewall/address-list":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			_, _ = io.WriteString(w, `{".id":"*9","list":"MSuite-Blacklist","address":"`+body["address"]+`","timeout":"7d"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, _ := strconv.Atoi(u.Port())
+	cfg := &config.Config{
+		MikroTikEnabled:  true,
+		MikroTikHost:     "127.0.0.1",
+		MikroTikPort:     port,
+		MikroTikUser:     "admin",
+		MikroTikPassword: "secret",
+		MikroTikList:     "MSuite-Blacklist",
+		MikroTikTimeout:  "7d",
+		DoNotBlockLAN:    true,
+	}
+	st := store.NewStore(10)
+	h := NewDashboardHandler(cfg, st, mikrotik.NewClient(cfg))
+
+	// Whitelist a CIDR: the existing blocked address inside it is removed.
+	req := httptest.NewRequest(http.MethodPost, "/api/whitelist", strings.NewReader(`{"ip":"203.0.113.0/24"}`))
+	rec := httptest.NewRecorder()
+	h.handleWhitelist(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("whitelist status = %d body %s", rec.Code, rec.Body.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp["status"] != "whitelisted" || resp["ip"] != "203.0.113.0/24" {
+		t.Fatalf("whitelist response = %v", resp)
+	}
+	unblocked, _ := resp["unblocked"].([]any)
+	if len(unblocked) != 1 || unblocked[0] != "203.0.113.10" {
+		t.Fatalf("unblocked = %v, want 203.0.113.10", resp["unblocked"])
+	}
+	if !cfg.IsWhitelisted(net.ParseIP("203.0.113.10")) {
+		t.Fatal("whitelisted address not active in config")
+	}
+
+	// Enabling DO NOT BLOCK LAN removes an existing LAN block from the router.
+	req = httptest.NewRequest(http.MethodPost, "/api/lan-protection", strings.NewReader(`{"enabled":true}`))
+	rec = httptest.NewRecorder()
+	h.handleLANProtection(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("lan protection status = %d body %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	removed, _ := resp["removed"].([]any)
+	if len(removed) != 1 || removed[0] != "10.0.0.5" {
+		t.Fatalf("removed = %v, want 10.0.0.5", resp["removed"])
+	}
+	mu.Lock()
+	if _, still := blocks["*3"]; still {
+		t.Fatal("LAN block was not deleted from router")
+	}
+	mu.Unlock()
+
+	// Disabling updates the reported state.
+	req = httptest.NewRequest(http.MethodPost, "/api/lan-protection", strings.NewReader(`{"enabled":false}`))
+	rec = httptest.NewRecorder()
+	h.handleLANProtection(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("disable status = %d body %s", rec.Code, rec.Body.String())
+	}
+	if cfg.DoNotBlockLANEnabled() {
+		t.Fatal("DO NOT BLOCK LAN should be disabled")
+	}
+
+	// GET lists the current whitelist and state; unwhitelist removes it.
+	req = httptest.NewRequest(http.MethodGet, "/api/whitelist", nil)
+	rec = httptest.NewRecorder()
+	h.handleWhitelist(rec, req)
+	var state struct {
+		DoNotBlockLAN bool     `json:"do_not_block_lan"`
+		Entries       []string `json:"entries"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &state); err != nil {
+		t.Fatal(err)
+	}
+	if state.DoNotBlockLAN || len(state.Entries) != 1 || state.Entries[0] != "203.0.113.0/24" {
+		t.Fatalf("whitelist state = %+v", state)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/api/unwhitelist", strings.NewReader(`{"ip":"203.0.113.0/24"}`))
+	rec = httptest.NewRecorder()
+	h.handleUnwhitelist(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unwhitelist status = %d body %s", rec.Code, rec.Body.String())
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp["removed"] != true {
+		t.Fatalf("unwhitelist response = %v", resp)
+	}
+	if len(cfg.WhitelistEntries()) != 0 {
+		t.Fatalf("entries after unwhitelist = %v", cfg.WhitelistEntries())
 	}
 }

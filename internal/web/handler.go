@@ -56,6 +56,9 @@ func (h *DashboardHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/mikrotik/status", h.handleMikroTikStatus)
 	mux.HandleFunc("/api/block", h.handleBlock)
 	mux.HandleFunc("/api/unblock", h.handleUnblock)
+	mux.HandleFunc("/api/whitelist", h.handleWhitelist)
+	mux.HandleFunc("/api/unwhitelist", h.handleUnwhitelist)
+	mux.HandleFunc("/api/lan-protection", h.handleLANProtection)
 	mux.HandleFunc("/api/import-log", h.handleImportLog)
 }
 
@@ -82,7 +85,8 @@ func (h *DashboardHandler) handleConfigSummary(w http.ResponseWriter, r *http.Re
 		"strike_window":       h.cfg.StrikeDuration().String(),
 		"range_block_min_ips": h.cfg.RangeMinIPs(),
 		"range_block_window":  h.cfg.RangeWindow().String(),
-		"whitelist_count":     len(h.cfg.WhitelistSubnets),
+		"whitelist_count":     len(h.cfg.WhitelistEntries()),
+		"do_not_block_lan":    h.cfg.DoNotBlockLANEnabled(),
 		"trusted_proxy_count": len(h.cfg.TrustedProxies),
 		"abuseipdb_enabled":   strings.TrimSpace(h.cfg.AbuseIPDBAPIKey) != "",
 	})
@@ -264,7 +268,7 @@ func (h *DashboardHandler) handleImportLog(w http.ResponseWriter, r *http.Reques
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	sum := nginxlog.Summarize(reader, h.cfg.OwnAddresses, h.cfg.ParsedWhitelist)
+	sum := nginxlog.Summarize(reader, h.cfg.OwnAddresses, h.cfg.ProtectedNets())
 	result := nginxlog.Apply(sum, h.mtClient, h.store)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(result)
@@ -341,6 +345,17 @@ func (h *DashboardHandler) handleBlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if protected, why := h.cfg.TargetProtected(ip); protected {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"error":     "refused: " + why,
+			"protected": true,
+			"ip":        ip,
+		})
+		return
+	}
+
 	reason := strings.TrimSpace(req.Reason)
 	if reason == "" {
 		reason = "Manual block from dashboard"
@@ -390,4 +405,161 @@ func (h *DashboardHandler) handleUnblock(w http.ResponseWriter, r *http.Request)
 	}
 
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "unblocked", "ip": ip})
+}
+
+func networksOverlap(a, b *net.IPNet) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	return a.Contains(b.IP) || b.Contains(a.IP)
+}
+
+// unblockRouterEntries removes every address-list entry whose parsed network
+// matches fn. It is used when a target is whitelisted or LAN protection is on.
+func (h *DashboardHandler) unblockRouterEntries(fn func(network *net.IPNet) bool) ([]string, error) {
+	entries, err := h.mtClient.ListBlocked()
+	if err != nil {
+		return nil, err
+	}
+	removed := make([]string, 0)
+	for _, entry := range entries {
+		addr := strings.TrimSpace(entry.Address)
+		if addr == "" {
+			continue
+		}
+		_, network, err := config.ParseTarget(addr)
+		if err != nil || network == nil || !fn(network) {
+			continue
+		}
+		if err := h.mtClient.UnblockIP(addr); err != nil {
+			return removed, err
+		}
+		removed = append(removed, addr)
+	}
+	return removed, nil
+}
+
+func (h *DashboardHandler) handleWhitelist(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	if r.Method == http.MethodGet {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"do_not_block_lan": h.cfg.DoNotBlockLANEnabled(),
+			"lan_subnets":      config.LANSubnets(),
+			"entries":          h.cfg.WhitelistEntries(),
+		})
+		return
+	}
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var req manualBlockReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	ip, ok := validTargetIPOrCIDR(req.IP)
+	if !ok {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid IP address or CIDR"})
+		return
+	}
+
+	label, network, err := config.ParseTarget(ip)
+	if err != nil || network == nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid IP address or CIDR"})
+		return
+	}
+	entry, added, persistErr := h.cfg.AddWhitelistEntry(label)
+	resp := map[string]any{
+		"status":    "whitelisted",
+		"ip":        entry,
+		"added":     added,
+		"persisted": h.cfg.SourcePath() != "",
+		"entries":   h.cfg.WhitelistEntries(),
+	}
+	if persistErr != nil {
+		resp["persisted"] = false
+		resp["warning"] = "whitelisted in memory but could not save config.json: " + persistErr.Error()
+	}
+	removed, unblockErr := h.unblockRouterEntries(func(candidate *net.IPNet) bool {
+		return networksOverlap(candidate, network)
+	})
+	resp["unblocked"] = removed
+	if unblockErr != nil {
+		resp["unblock_error"] = unblockErr.Error()
+	}
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func (h *DashboardHandler) handleUnwhitelist(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	var req manualBlockReq
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	ip, ok := validTargetIPOrCIDR(req.IP)
+	if !ok {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid IP address or CIDR"})
+		return
+	}
+	entry, removed, persistErr := h.cfg.RemoveWhitelistEntry(ip)
+	resp := map[string]any{
+		"status":    "unwhitelisted",
+		"ip":        entry,
+		"removed":   removed,
+		"persisted": h.cfg.SourcePath() != "",
+		"entries":   h.cfg.WhitelistEntries(),
+	}
+	if persistErr != nil {
+		resp["persisted"] = false
+		resp["warning"] = "removed in memory but could not save config.json: " + persistErr.Error()
+	}
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func (h *DashboardHandler) handleLANProtection(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	var req struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Enabled == nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "enabled boolean is required"})
+		return
+	}
+	enabled := *req.Enabled
+	persisted, persistErr := h.cfg.SetDoNotBlockLAN(enabled)
+	resp := map[string]any{
+		"status":           "updated",
+		"do_not_block_lan": h.cfg.DoNotBlockLANEnabled(),
+		"persisted":        persisted,
+		"removed":          []string{},
+	}
+	if persistErr != nil {
+		resp["warning"] = "updated in memory but could not save config.json: " + persistErr.Error()
+	}
+	if enabled {
+		removed, unblockErr := h.unblockRouterEntries(func(candidate *net.IPNet) bool {
+			protected, _ := h.cfg.TargetProtected(candidate.String())
+			return protected
+		})
+		resp["removed"] = removed
+		if unblockErr != nil {
+			resp["unblock_error"] = unblockErr.Error()
+		}
+	}
+	_ = json.NewEncoder(w).Encode(resp)
 }

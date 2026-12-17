@@ -895,6 +895,46 @@
 
         html[data-theme="dark"] .btn-danger { color: #fda4af; }
 
+        .btn-whitelist {
+            background: rgba(16, 185, 129, 0.12);
+            color: var(--accent-emerald);
+            border: 1px solid rgba(16, 185, 129, 0.3);
+        }
+
+        html[data-theme="dark"] .btn-whitelist { color: #6ee7b7; }
+
+        .btn-row-sm {
+            height: 28px;
+            padding: 0 10px;
+            font-size: 11px;
+        }
+
+        .btn-lan-lock {
+            height: 32px;
+            padding: 0 12px;
+            font-size: 11px;
+            letter-spacing: 0.04em;
+            background: rgba(16, 185, 129, 0.14);
+            color: var(--accent-emerald);
+            border: 1px solid rgba(16, 185, 129, 0.35);
+        }
+
+        .btn-lan-lock.off {
+            background: rgba(225, 29, 72, 0.1);
+            color: var(--accent-rose);
+            border-color: rgba(225, 29, 72, 0.3);
+        }
+
+        html[data-theme="dark"] .btn-lan-lock { color: #6ee7b7; }
+        html[data-theme="dark"] .btn-lan-lock.off { color: #fda4af; }
+
+        .list-item-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex: none;
+        }
+
         /* Tables */
         .table-wrap {
             overflow-x: auto;
@@ -1547,10 +1587,25 @@
                                 <h2>Manual Nullroute</h2>
                                 <span class="badge-live badge-blue">IP OR CIDR</span>
                             </div>
-                            <p class="muted" style="margin-bottom:12px;">Add an IPv4, IPv6, or CIDR prefix directly to the MikroTik blacklist.</p>
-                            <div style="display:flex; gap:10px;">
-                                <input type="text" id="manual-ip-input" aria-label="IP address to block" placeholder="e.g. 198.51.100.25 or 203.0.113.0/24">
+                            <p class="muted" style="margin-bottom:12px;">Add an IPv4, IPv6, or CIDR prefix directly to the MikroTik blacklist, or whitelist a target so it can never be blocked.</p>
+                            <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                                <input type="text" id="manual-ip-input" aria-label="IP address to block or whitelist" placeholder="e.g. 198.51.100.25 or 203.0.113.0/24" style="flex:1; min-width:180px;">
                                 <button class="btn" onclick="manualBlock()">Block Target</button>
+                                <button class="btn btn-whitelist" onclick="manualWhitelist()">Whitelist</button>
+                            </div>
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:12px; flex-wrap:wrap;">
+                                <button type="button" class="btn btn-lan-lock" id="lan-protect-btn" onclick="toggleLanProtection()" title="When ON, LAN, loopback and link-local ranges can never be blocked, manually or automatically.">DO NOT BLOCK LAN: ON</button>
+                                <span class="muted" id="lan-protect-hint" style="font-size:11px;">RFC1918, loopback and link-local ranges are protected</span>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-header">
+                                <h2>Whitelisted Targets</h2>
+                                <span class="badge-live badge-blue" id="whitelist-count-badge">0 ENTRIES</span>
+                            </div>
+                            <div class="panel-list" id="whitelist-entries">
+                                <div class="muted">Loading whitelist...</div>
                             </div>
                         </div>
 
@@ -1691,6 +1746,7 @@
             <div class="modal-body" id="modal-event-body"></div>
             <div class="modal-foot">
                 <button class="btn btn-secondary" onclick="closeEventModal()">Close</button>
+                <button class="btn btn-whitelist" id="modal-whitelist-btn">Whitelist IP</button>
                 <button class="btn" id="modal-block-btn">Block IP</button>
             </div>
         </div>
@@ -1833,7 +1889,10 @@
                         ipsDiv.innerHTML = ipEntries.map(([k, v]) => `
                             <div class="list-item">
                                 <span class="list-item-title"><strong>${escapeHtml(k)}</strong> <span class="muted">(${v})</span></span>
-                                <button class="btn btn-danger" onclick="askUnblock('${escapeHtml(k)}')">Unblock</button>
+                                <span class="list-item-actions">
+                                    <button class="btn btn-whitelist btn-row-sm" onclick="submitWhitelist('${escapeHtml(k)}')">Whitelist</button>
+                                    <button class="btn btn-danger" onclick="askUnblock('${escapeHtml(k)}')">Unblock</button>
+                                </span>
                             </div>
                         `).join('');
                     }
@@ -1901,10 +1960,139 @@
                 return `
                     <div class="list-item">
                         <span class="list-item-title"><strong>${escapeHtml(ip)}</strong>${timeout}</span>
-                        <button class="btn btn-danger" onclick="askUnblock('${escapeHtml(ip)}')">Unblock</button>
+                        <span class="list-item-actions">
+                            <button class="btn btn-whitelist btn-row-sm" onclick="submitWhitelist('${escapeHtml(ip)}')">Whitelist</button>
+                            <button class="btn btn-danger" onclick="askUnblock('${escapeHtml(ip)}')">Unblock</button>
+                        </span>
                     </div>
                 `;
             }).join('');
+        }
+
+        let lanProtectionEnabled = true;
+        let whitelistEntries = [];
+
+        function updateLanProtectionUi() {
+            const btn = document.getElementById('lan-protect-btn');
+            const hint = document.getElementById('lan-protect-hint');
+            if (btn) {
+                btn.innerText = lanProtectionEnabled ? 'DO NOT BLOCK LAN: ON' : 'DO NOT BLOCK LAN: OFF';
+                btn.classList.toggle('off', !lanProtectionEnabled);
+                btn.title = lanProtectionEnabled
+                    ? 'LAN, loopback and link-local ranges can never be blocked. Click to disable.'
+                    : 'LAN protection is OFF. Click to protect LAN, loopback and link-local ranges.';
+            }
+            if (hint) {
+                hint.innerText = lanProtectionEnabled
+                    ? 'RFC1918, loopback and link-local ranges are protected'
+                    : 'Warning: LAN ranges can be blocked while this is OFF';
+            }
+        }
+
+        function renderWhitelist(entries) {
+            whitelistEntries = Array.isArray(entries) ? entries : [];
+            const badge = document.getElementById('whitelist-count-badge');
+            if (badge) badge.innerText = whitelistEntries.length + ' ' + (whitelistEntries.length === 1 ? 'ENTRY' : 'ENTRIES');
+            const el = document.getElementById('whitelist-entries');
+            if (!el) return;
+            if (whitelistEntries.length === 0) {
+                el.innerHTML = '<div class="muted">No explicit whitelist entries configured.</div>';
+                return;
+            }
+            el.innerHTML = whitelistEntries.map(entry => `
+                <div class="list-item">
+                    <span class="list-item-title"><strong>${escapeHtml(entry)}</strong></span>
+                    <span class="list-item-actions">
+                        <button class="btn btn-secondary btn-row-sm" onclick="submitUnwhitelist('${escapeHtml(entry)}')">Remove</button>
+                    </span>
+                </div>
+            `).join('');
+        }
+
+        function loadWhitelist() {
+            fetch('/api/whitelist')
+                .then(r => r.json())
+                .then(data => {
+                    lanProtectionEnabled = data.do_not_block_lan !== false;
+                    updateLanProtectionUi();
+                    renderWhitelist(data.entries || []);
+                }).catch(() => {});
+        }
+
+        function toggleLanProtection() {
+            const next = !lanProtectionEnabled;
+            fetch('/api/lan-protection', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({enabled: next})
+            }).then(r => r.json().then(res => ({ok: r.ok, res})).catch(() => ({ok: false, res: {}}))).then(({ok, res}) => {
+                if (!ok || !res || res.error) {
+                    showToast('Could not update LAN protection: ' + ((res && res.error) || 'request failed'));
+                    return;
+                }
+                lanProtectionEnabled = res.do_not_block_lan !== false;
+                updateLanProtectionUi();
+                const removed = res.removed || [];
+                let msg = lanProtectionEnabled ? 'DO NOT BLOCK LAN enabled' : 'DO NOT BLOCK LAN disabled';
+                if (lanProtectionEnabled && removed.length > 0) msg += ' — removed ' + removed.length + ' protected router block(s)';
+                showToast(msg);
+                if (res.warning) showToast(res.warning);
+                updateStats();
+                loadWhitelist();
+                loadConfigSummary();
+            }).catch(e => showToast('Error: ' + e));
+        }
+
+        function submitWhitelist(ip, reason) {
+            ip = (ip || '').trim();
+            if (!ip) {
+                showToast('Enter an IP address or CIDR to whitelist');
+                return;
+            }
+            fetch('/api/whitelist', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ip: ip, reason: reason || 'Manual whitelist via Dashboard'})
+            }).then(r => r.json().then(res => ({ok: r.ok, res})).catch(() => ({ok: false, res: {}}))).then(({ok, res}) => {
+                if (!ok || !res || res.error) {
+                    showToast('Could not whitelist ' + ip + ': ' + ((res && res.error) || 'request failed'));
+                    return;
+                }
+                const removed = res.unblocked || [];
+                let msg = (res.added === false ? 'Already whitelisted: ' : 'Whitelisted ') + (res.ip || ip);
+                if (removed.length > 0) msg += ' (unblocked ' + removed.length + ' router entr' + (removed.length === 1 ? 'y' : 'ies') + ')';
+                showToast(msg);
+                if (res.warning) showToast(res.warning);
+                if (res.unblock_error) showToast('Whitelisted in memory; MikroTik unblock failed: ' + res.unblock_error);
+                const input = document.getElementById('manual-ip-input');
+                if (input && input.value.trim() === ip) input.value = '';
+                renderWhitelist(res.entries || []);
+                updateStats();
+                loadConfigSummary();
+            }).catch(e => showToast('Error: ' + e));
+        }
+
+        function manualWhitelist() {
+            const input = document.getElementById('manual-ip-input');
+            const ip = input ? input.value.trim() : '';
+            submitWhitelist(ip, 'Manual whitelist via Dashboard');
+        }
+
+        function submitUnwhitelist(ip) {
+            fetch('/api/unwhitelist', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ip: ip})
+            }).then(r => r.json().then(res => ({ok: r.ok, res})).catch(() => ({ok: false, res: {}}))).then(({ok, res}) => {
+                if (!ok || !res || res.error) {
+                    showToast('Could not remove ' + ip + ' from whitelist: ' + ((res && res.error) || 'request failed'));
+                    return;
+                }
+                showToast(res.removed ? 'Removed ' + ip + ' from whitelist' : ip + ' was not in the whitelist');
+                if (res.warning) showToast(res.warning);
+                renderWhitelist(res.entries || []);
+                loadConfigSummary();
+            }).catch(e => showToast('Error: ' + e));
         }
 
         function hostCell(host) {
@@ -2020,6 +2208,10 @@
             `;
             const blockBtn = document.getElementById('modal-block-btn');
             blockBtn.onclick = () => { closeEventModal(); submitBlock(ev.client_ip, 'Manual inspect block'); };
+            const whitelistBtn = document.getElementById('modal-whitelist-btn');
+            if (whitelistBtn) {
+                whitelistBtn.onclick = () => { closeEventModal(); submitWhitelist(ev.client_ip, 'Whitelisted from event inspector'); };
+            }
             document.getElementById('event-modal').classList.add('open');
         }
 
@@ -2064,11 +2256,16 @@
                 body: JSON.stringify({ip: ip, reason: reason || 'Manual Block via Dashboard'})
             }).then(r => r.json().then(res => ({ok: r.ok, res})).catch(() => ({ok: false, res: {}}))).then(({ok, res}) => {
                 if (!ok || !res || res.error || res.status !== 'blocked') {
+                    if (res && res.protected) {
+                        showToast('Block refused for ' + ip + ': ' + (res.error || 'protected target'));
+                        return;
+                    }
                     showToast('MikroTik did not add ' + ip + ': ' + ((res && res.error) || 'empty response'));
                     return;
                 }
                 showToast('Nullrouted ' + ip + ' in ' + (res.list || 'MSuite-Blacklist'));
-                document.getElementById('manual-ip-input').value = '';
+                const input = document.getElementById('manual-ip-input');
+                if (input) input.value = '';
                 updateStats();
             }).catch(e => showToast('Error: ' + e));
         }
@@ -2176,6 +2373,7 @@
                         ['Generic 404 Guard', (cfg.strike_threshold || 3) + ' strikes in ' + (cfg.strike_window || '60s')],
                         ['Range Nullroute Floor', (cfg.range_block_min_ips || 3) + ' IPs in ' + (cfg.range_block_window || '15m')],
                         ['Whitelisted CIDRs', String(cfg.whitelist_count || 0)],
+                        ['DO NOT BLOCK LAN', cfg.do_not_block_lan ? 'Enabled' : 'Disabled'],
                         ['Trusted Proxies', String(cfg.trusted_proxy_count || 0)],
                         ['AbuseIPDB Reporting', cfg.abuseipdb_enabled ? 'Enabled' : 'Disabled']
                     ];
@@ -2258,6 +2456,7 @@
             loadRanges();
             checkMikroTik();
             loadConfigSummary();
+            loadWhitelist();
             fetch('/api/events?limit=80')
                 .then(r => r.json())
                 .then(events => {
@@ -2273,6 +2472,7 @@
         refreshAll();
         setInterval(updateStats, 10000);
         setInterval(loadRanges, 10000);
+        setInterval(loadWhitelist, 30000);
         setInterval(checkMikroTik, 30000);
         startSSE();
     </script>

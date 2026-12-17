@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -134,6 +135,22 @@ func main() {
 		WriteTimeout: 15 * time.Second,
 	}
 
+	// 3b. Tail the nginx access log so probes are nullrouted without a manual
+	// upload. FollowLog starts at the end of the file and survives rotation.
+	watchCtx, stopWatch := context.WithCancel(context.Background())
+	defer stopWatch()
+	if cfg.NginxAutoImport {
+		go func() {
+			nginxlog.FollowLog(watchCtx, cfg.NginxAccessLog, 2*time.Second, func(line string) {
+				sum := nginxlog.Summarize(strings.NewReader(line), cfg.OwnAddresses, cfg.ProtectedNets())
+				res := nginxlog.Apply(sum, mt, st)
+				if res.Imported > 0 {
+					log.Printf("[Nginx Tail] Nullrouted %s", strings.Join(res.IPs, ", "))
+				}
+			})
+		}()
+	}
+
 	// Start Honeypot
 	go func() {
 		log.Printf("[Honeypot] Ingress listening on http://0.0.0.0:%d (Target for Nginx default_server)", cfg.ListenPort)
@@ -155,6 +172,7 @@ func main() {
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 	log.Println("\n[System] Shutting down MSuite-HoneyPot...")
+	stopWatch()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()

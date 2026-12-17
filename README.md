@@ -196,6 +196,7 @@ http://<HONEYPOT_IP>:8081
 - **Prefix nullroute:** A single address still blocks only that address. The WHOIS prefix is added only after 3 distinct addresses from it inside 15 minutes. `10.0.0.0/24` is never blocked.
 - **Top Targets:** Overview of most heavily targeted files, threat categories, and top scanning IPs.
 - **Manual Control:** Instantly block or unblock any IP in your MikroTik router with one click. Search the live MikroTik nullroute list by IP, IPv4 CIDR, timeout or comment (matches addresses inside CIDR entries too), then remove or whitelist any result directly from the filtered list.
+- **Automatic Nginx Log Tailing:** When `nginx_auto_import` is on (default), the service follows `nginx_access_log`, nullroutes probe addresses as lines are appended, and survives log rotation and truncation. It starts at the end of an existing file; use the Import tab to process history.
 - **Whitelist Button:** Whitelist an IP or CIDR from the Manual Nullroute card, any nullrouted entry, top scanning IPs, or the event inspector. Whitelisting persists to `config.json`, skips future strikes, and removes any overlapping MikroTik address-list entries.
 - **DO NOT BLOCK LAN:** Toggle button (ON by default) that protects `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8`, `169.254.0.0/16`, `::1/128`, `fc00::/7` and `fe80::/10` from manual and automatic nullroutes. Manual blocks that overlap a LAN or whitelisted range are refused, and enabling the toggle removes any protected entries already on the router.
 - **RouterOS Health:** Displays live router board model, CPU load, and connection status.
@@ -242,6 +243,7 @@ Located at `/etc/msuite-honeypot/config.json`:
   "range_block_min_ips": 3,
   "range_block_window": "15m",
   "do_not_block_lan": true,
+  "nginx_auto_import": true,
   "whitelist_subnets": [
     "127.0.0.0/8",
     "::1/128",

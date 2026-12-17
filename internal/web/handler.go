@@ -87,6 +87,8 @@ func (h *DashboardHandler) handleConfigSummary(w http.ResponseWriter, r *http.Re
 		"range_block_window":  h.cfg.RangeWindow().String(),
 		"whitelist_count":     len(h.cfg.WhitelistEntries()),
 		"do_not_block_lan":    h.cfg.DoNotBlockLANEnabled(),
+		"nginx_auto_import":   h.cfg.NginxAutoImport,
+		"nginx_access_log":    h.cfg.NginxAccessLog,
 		"trusted_proxy_count": len(h.cfg.TrustedProxies),
 		"abuseipdb_enabled":   strings.TrimSpace(h.cfg.AbuseIPDBAPIKey) != "",
 	})

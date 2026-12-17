@@ -58,8 +58,9 @@ type Config struct {
 	// nginx access log import. The default path is for a log copied onto this
 	// box. The dashboard import accepts a paste or upload because the log
 	// often lives on a different machine.
-	NginxAccessLog string   `json:"nginx_access_log"`
-	OwnAddresses   []string `json:"own_addresses"`
+	NginxAccessLog  string   `json:"nginx_access_log"`
+	NginxAutoImport bool     `json:"nginx_auto_import"`
+	OwnAddresses    []string `json:"own_addresses"`
 
 	// Attack feed and AbuseIPDB "already reported" set. Empty key keeps reports off.
 	StatePath       string `json:"state_path"`
@@ -124,6 +125,7 @@ func defaultConfig() *Config {
 		},
 		DoNotBlockLAN:    true,
 		NginxAccessLog:   "/var/log/nginx/access.log",
+		NginxAutoImport:  true,
 		OwnAddresses:     []string{"10.0.0.194", "127.0.0.1", "::1"},
 		StatePath:        "/var/lib/msuite-honeypot/state.json",
 		AbuseIPDBAPIKey:  "",

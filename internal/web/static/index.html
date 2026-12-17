@@ -2474,6 +2474,7 @@
                         ['Range Nullroute Floor', (cfg.range_block_min_ips || 3) + ' IPs in ' + (cfg.range_block_window || '15m')],
                         ['Whitelisted CIDRs', String(cfg.whitelist_count || 0)],
                         ['DO NOT BLOCK LAN', cfg.do_not_block_lan ? 'Enabled' : 'Disabled'],
+                        ['Nginx Auto-Import', cfg.nginx_auto_import ? ('Watching ' + (cfg.nginx_access_log || '')) : 'Disabled'],
                         ['Trusted Proxies', String(cfg.trusted_proxy_count || 0)],
                         ['AbuseIPDB Reporting', cfg.abuseipdb_enabled ? 'Enabled' : 'Disabled']
                     ];

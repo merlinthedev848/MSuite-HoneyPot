@@ -1,7 +1,9 @@
 package store
 
 import (
+	"net"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -59,25 +61,54 @@ type Stats struct {
 	TopUserAgents   map[string]int64 `json:"top_user_agents"`
 	TopIPs          map[string]int64 `json:"top_ips"`
 	TopCategories   map[string]int64 `json:"top_categories,omitempty"`
+	TopCountries    map[string]int64 `json:"top_countries,omitempty"`
+	Timeline        []TimeBucket     `json:"timeline,omitempty"`
+	AttacksLast24h  int64            `json:"attacks_last_24h"`
 	LastAttackTime  time.Time        `json:"last_attack_time"`
 }
 
+// TimeBucket is one hour of the attack timeline.
+type TimeBucket struct {
+	Hour  time.Time `json:"hour"`
+	Count int64     `json:"count"`
+}
+
+// AuditEntry records one dashboard action for later review.
+type AuditEntry struct {
+	Time   time.Time `json:"time"`
+	Action string    `json:"action"`
+	Target string    `json:"target,omitempty"`
+	Detail string    `json:"detail,omitempty"`
+	Remote string    `json:"remote,omitempty"`
+}
+
+// EventFilter selects stored attack events. Zero values match everything.
+type EventFilter struct {
+	IP       string
+	Query    string
+	Category string
+	Action   string // "blocked" or "safe"; empty means any
+	Limit    int
+}
+
 type Store struct {
-	lock         sync.RWMutex
-	maxEvents    int
-	events       []AttackEvent
-	nextID       int64
+	lock          sync.RWMutex
+	maxEvents     int
+	events        []AttackEvent
+	nextID        int64
 	uniqueIPs     map[string]int64
 	pathStats     map[string]int64
 	uaStats       map[string]int64
 	categoryStats map[string]int64
-	subscribers  map[chan AttackEvent]struct{}
-	subsLock     sync.Mutex
-	ranges       map[string]*rangeAccum
-	routerBlocks []RouterBlock
-	reported     map[string]struct{}
-	statePath    string
-	saveMu       sync.Mutex
+	countryStats  map[string]int64
+	audit         []AuditEntry
+	subscribers   map[chan AttackEvent]struct{}
+	subsLock      sync.Mutex
+	ranges        map[string]*rangeAccum
+	routerBlocks  []RouterBlock
+	reported      map[string]struct{}
+	statePath     string
+	saveMu        sync.Mutex
 }
 
 type rangeAccum struct {
@@ -96,15 +127,16 @@ func NewStore(maxEvents int) *Store {
 		maxEvents = 1000
 	}
 	return &Store{
-		maxEvents:   maxEvents,
-		events:      make([]AttackEvent, 0, maxEvents),
+		maxEvents:     maxEvents,
+		events:        make([]AttackEvent, 0, maxEvents),
 		uniqueIPs:     make(map[string]int64),
 		pathStats:     make(map[string]int64),
 		uaStats:       make(map[string]int64),
 		categoryStats: make(map[string]int64),
-		subscribers: make(map[chan AttackEvent]struct{}),
-		ranges:      make(map[string]*rangeAccum),
-		reported:    make(map[string]struct{}),
+		countryStats:  make(map[string]int64),
+		subscribers:   make(map[chan AttackEvent]struct{}),
+		ranges:        make(map[string]*rangeAccum),
+		reported:      make(map[string]struct{}),
 	}
 }
 
@@ -124,6 +156,9 @@ func (s *Store) AddEvent(event AttackEvent) AttackEvent {
 	}
 	if event.Category != "" {
 		s.categoryStats[event.Category]++
+	}
+	if event.Country != "" {
+		s.countryStats[event.Country]++
 	}
 
 	// Append to slice with cap
@@ -147,6 +182,98 @@ func (s *Store) AddEvent(event AttackEvent) AttackEvent {
 	s.subsLock.Unlock()
 
 	return event
+}
+
+const maxAuditEntries = 500
+
+// AddAudit records a dashboard action and saves it with the attack feed.
+func (s *Store) AddAudit(entry AuditEntry) {
+	if entry.Time.IsZero() {
+		entry.Time = time.Now()
+	}
+	s.lock.Lock()
+	s.audit = append(s.audit, entry)
+	if len(s.audit) > maxAuditEntries {
+		s.audit = s.audit[len(s.audit)-maxAuditEntries:]
+	}
+	snap := s.snapshotLocked()
+	s.lock.Unlock()
+	s.writeSnapshot(snap)
+}
+
+// GetAudit returns the newest audit entries first.
+func (s *Store) GetAudit(limit int) []AuditEntry {
+	s.lock.RLock()
+	defer s.lock.RUnlock()
+	n := len(s.audit)
+	if limit <= 0 || limit > n {
+		limit = n
+	}
+	out := make([]AuditEntry, limit)
+	for i := 0; i < limit; i++ {
+		out[i] = s.audit[n-1-i]
+	}
+	return out
+}
+
+// SearchEvents returns the newest events matching filter.
+func (s *Store) SearchEvents(filter EventFilter) []AttackEvent {
+	s.lock.RLock()
+	defer s.lock.RUnlock()
+	ip := strings.ToLower(strings.TrimSpace(filter.IP))
+	q := strings.ToLower(strings.TrimSpace(filter.Query))
+	category := strings.ToLower(strings.TrimSpace(filter.Category))
+	action := strings.ToLower(strings.TrimSpace(filter.Action))
+	var ipNet *net.IPNet
+	if ip != "" {
+		if _, network, err := net.ParseCIDR(ip); err == nil {
+			ipNet = network
+		} else if parsed := net.ParseIP(ip); parsed != nil {
+			bits := 32
+			if parsed.To4() == nil {
+				bits = 128
+			}
+			ipNet = &net.IPNet{IP: parsed, Mask: net.CIDRMask(bits, bits)}
+		}
+	}
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	out := make([]AttackEvent, 0, limit)
+	for i := len(s.events) - 1; i >= 0 && len(out) < limit; i-- {
+		ev := s.events[i]
+		if ip != "" {
+			if ipNet != nil {
+				evIP := net.ParseIP(ev.ClientIP)
+				if evIP == nil || !ipNet.Contains(evIP) {
+					continue
+				}
+			} else if !strings.Contains(strings.ToLower(ev.ClientIP), ip) {
+				continue
+			}
+		}
+		if category != "" && !strings.EqualFold(ev.Category, category) {
+			continue
+		}
+		if action == "blocked" && !ev.Blocked {
+			continue
+		}
+		if action == "safe" && ev.Blocked {
+			continue
+		}
+		if q != "" {
+			hay := strings.ToLower(strings.Join([]string{
+				ev.ClientIP, ev.Path, ev.Host, ev.Owner, ev.Org, ev.UserAgent,
+				ev.Method, ev.Reason, ev.Category, ev.Country, ev.ASN, ev.CIDR,
+			}, " "))
+			if !strings.Contains(hay, q) {
+				continue
+			}
+		}
+		out = append(out, ev)
+	}
+	return out
 }
 
 // SetRouterBlocks replaces the dashboard copy of the MikroTik address list.
@@ -290,6 +417,22 @@ func (s *Store) GetStats() Stats {
 	blocks := make([]RouterBlock, len(s.routerBlocks))
 	copy(blocks, s.routerBlocks)
 
+	start := time.Now().Truncate(time.Hour).Add(-23 * time.Hour)
+	timeline := make([]TimeBucket, 24)
+	for i := range timeline {
+		timeline[i] = TimeBucket{Hour: start.Add(time.Duration(i) * time.Hour)}
+	}
+	var last24 int64
+	for _, ev := range s.events {
+		if ev.Timestamp.Before(start) {
+			continue
+		}
+		if idx := int(ev.Timestamp.Sub(start) / time.Hour); idx >= 0 && idx < len(timeline) {
+			timeline[idx].Count++
+			last24++
+		}
+	}
+
 	return Stats{
 		TotalAttacks:    s.nextID,
 		BlockedIPsCount: len(blocks),
@@ -298,6 +441,9 @@ func (s *Store) GetStats() Stats {
 		TopUserAgents:   topUAs,
 		TopIPs:          topIPs,
 		TopCategories:   topCategories,
+		TopCountries:    getTopN(s.countryStats, 10),
+		Timeline:        timeline,
+		AttacksLast24h:  last24,
 		LastAttackTime:  lastTime,
 	}
 }

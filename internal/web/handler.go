@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"crypto/subtle"
 	"embed"
 	"encoding/csv"
 	"encoding/json"
@@ -28,6 +29,7 @@ type DashboardHandler struct {
 	store    *store.Store
 	mtClient *mikrotik.Client
 	fileSys  http.Handler
+	started  time.Time
 }
 
 func NewDashboardHandler(cfg *config.Config, st *store.Store, mt *mikrotik.Client) *DashboardHandler {
@@ -41,7 +43,39 @@ func NewDashboardHandler(cfg *config.Config, st *store.Store, mt *mikrotik.Clien
 		store:    st,
 		mtClient: mt,
 		fileSys:  http.FileServer(http.FS(sub)),
+		started:  time.Now(),
 	}
+}
+
+// Protect wraps the dashboard with token authentication. An empty
+// dashboard_token leaves it open, which is why it belongs on a management
+// network. A configured token accepts HTTP Basic (any user, token as the
+// password) and Authorization: Bearer.
+func (h *DashboardHandler) Protect(next http.Handler) http.Handler {
+	token := strings.TrimSpace(h.cfg.DashboardToken)
+	if token == "" {
+		return next
+	}
+	expected := []byte(token)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		provided := ""
+		if auth := r.Header.Get("Authorization"); auth != "" {
+			if len(auth) > 7 && strings.EqualFold(auth[:7], "bearer ") {
+				provided = strings.TrimSpace(auth[7:])
+			}
+		}
+		if provided == "" {
+			if _, pass, ok := r.BasicAuth(); ok {
+				provided = pass
+			}
+		}
+		if subtle.ConstantTimeCompare([]byte(provided), expected) != 1 {
+			w.Header().Set("WWW-Authenticate", `Basic realm="MSuite HoneyPot Dashboard"`)
+			http.Error(w, "Unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (h *DashboardHandler) RegisterRoutes(mux *http.ServeMux) {
@@ -59,6 +93,10 @@ func (h *DashboardHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/whitelist", h.handleWhitelist)
 	mux.HandleFunc("/api/unwhitelist", h.handleUnwhitelist)
 	mux.HandleFunc("/api/lan-protection", h.handleLANProtection)
+	mux.HandleFunc("/api/ip", h.handleIPDetail)
+	mux.HandleFunc("/api/bulk", h.handleBulk)
+	mux.HandleFunc("/api/audit", h.handleAudit)
+	mux.HandleFunc("/metrics", h.handleMetrics)
 	mux.HandleFunc("/api/import-log", h.handleImportLog)
 }
 
@@ -66,7 +104,7 @@ func (h *DashboardHandler) handleHealth(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"status":  "ok",
-		"version": "1.3.0",
+		"version": "1.4.0",
 	})
 }
 
@@ -89,6 +127,8 @@ func (h *DashboardHandler) handleConfigSummary(w http.ResponseWriter, r *http.Re
 		"do_not_block_lan":    h.cfg.DoNotBlockLANEnabled(),
 		"nginx_auto_import":   h.cfg.NginxAutoImport,
 		"nginx_access_log":    h.cfg.NginxAccessLog,
+		"auth_enabled":        strings.TrimSpace(h.cfg.DashboardToken) != "",
+		"alerting_enabled":    strings.TrimSpace(h.cfg.AlertWebhookURL) != "" || (strings.TrimSpace(h.cfg.AlertTelegramToken) != "" && strings.TrimSpace(h.cfg.AlertTelegramChatID) != ""),
 		"trusted_proxy_count": len(h.cfg.TrustedProxies),
 		"abuseipdb_enabled":   strings.TrimSpace(h.cfg.AbuseIPDBAPIKey) != "",
 	})
@@ -230,7 +270,6 @@ func (h *DashboardHandler) handleStream(w http.ResponseWriter, r *http.Request) 
 
 	_, _ = fmt.Fprint(w, ": connected\n\n")
 	flusher.Flush()
-
 	notify := r.Context().Done()
 	keepalive := time.NewTicker(25 * time.Second)
 	defer keepalive.Stop()
@@ -286,6 +325,7 @@ func (h *DashboardHandler) handleImportLog(w http.ResponseWriter, r *http.Reques
 	}
 	sum := nginxlog.Summarize(reader, h.cfg.OwnAddresses, h.cfg.ProtectedNets())
 	result := nginxlog.Apply(sum, h.mtClient, h.store)
+	h.audit(r, "import-log", "", fmt.Sprintf("imported=%d failed=%d", result.Imported, result.Failed))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(result)
 }
@@ -385,6 +425,7 @@ func (h *DashboardHandler) handleBlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.audit(r, "block", ip, reason)
 	_ = json.NewEncoder(w).Encode(map[string]string{
 		"status": "blocked",
 		"ip":     ip,
@@ -420,6 +461,7 @@ func (h *DashboardHandler) handleUnblock(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	h.audit(r, "unblock", ip, "")
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "unblocked", "ip": ip})
 }
 
@@ -507,6 +549,7 @@ func (h *DashboardHandler) handleWhitelist(w http.ResponseWriter, r *http.Reques
 	if unblockErr != nil {
 		resp["unblock_error"] = unblockErr.Error()
 	}
+	h.audit(r, "whitelist", entry, fmt.Sprintf("added=%v unblocked=%d", added, len(removed)))
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
@@ -539,6 +582,7 @@ func (h *DashboardHandler) handleUnwhitelist(w http.ResponseWriter, r *http.Requ
 		resp["persisted"] = false
 		resp["warning"] = "removed in memory but could not save config.json: " + persistErr.Error()
 	}
+	h.audit(r, "unwhitelist", entry, fmt.Sprintf("removed=%v", removed))
 	_ = json.NewEncoder(w).Encode(resp)
 }
 
@@ -577,5 +621,207 @@ func (h *DashboardHandler) handleLANProtection(w http.ResponseWriter, r *http.Re
 			resp["unblock_error"] = unblockErr.Error()
 		}
 	}
+	h.audit(r, "lan-protection", fmt.Sprintf("enabled=%v", enabled), "")
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+// audit records one dashboard action in the persisted audit log.
+func (h *DashboardHandler) audit(r *http.Request, action, target, detail string) {
+	if h.store == nil {
+		return
+	}
+	if len(target) > 200 {
+		target = target[:200]
+	}
+	remote := ""
+	if r != nil {
+		remote = r.RemoteAddr
+		if host, _, err := net.SplitHostPort(remote); err == nil {
+			remote = host
+		}
+	}
+	h.store.AddAudit(store.AuditEntry{Action: action, Target: target, Detail: detail, Remote: remote})
+}
+
+// handleIPDetail returns everything known about one address or CIDR.
+func (h *DashboardHandler) handleIPDetail(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	raw := strings.TrimSpace(r.URL.Query().Get("ip"))
+	ip, ok := validTargetIPOrCIDR(raw)
+	if !ok {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid IP address or CIDR"})
+		return
+	}
+	_, target, err := config.ParseTarget(ip)
+	if err != nil || target == nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid IP address or CIDR"})
+		return
+	}
+
+	all := h.store.SearchEvents(store.EventFilter{IP: ip, Limit: 1 << 20})
+	blocks := make([]store.RouterBlock, 0)
+	for _, entry := range h.store.GetStats().RouterBlocks {
+		if _, network, err := config.ParseTarget(entry.Address); err == nil && network != nil && networksOverlap(network, target) {
+			blocks = append(blocks, entry)
+		}
+	}
+	protected, why := h.cfg.TargetProtected(ip)
+	resp := map[string]any{
+		"ip":               ip,
+		"whitelisted":      h.cfg.IsWhitelisted(target.IP),
+		"protected":        protected,
+		"protected_reason": why,
+		"router_blocks":    blocks,
+		"total_events":     len(all),
+	}
+	if len(all) > 0 {
+		resp["last_seen"] = all[0].Timestamp
+		resp["first_seen"] = all[len(all)-1].Timestamp
+	}
+	if len(all) > 100 {
+		all = all[:100]
+	}
+	resp["events"] = all
+	_ = json.NewEncoder(w).Encode(resp)
+}
+
+// handleBulk applies one action to many targets from the dashboard.
+func (h *DashboardHandler) handleBulk(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	var req struct {
+		Action string   `json:"action"`
+		IPs    []string `json:"ips"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+		return
+	}
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	if action != "block" && action != "unblock" && action != "whitelist" {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "action must be block, unblock or whitelist"})
+		return
+	}
+	seen := map[string]bool{}
+	results := make([]map[string]any, 0, len(req.IPs))
+	for _, raw := range req.IPs {
+		ip, ok := validTargetIPOrCIDR(raw)
+		if !ok {
+			results = append(results, map[string]any{"ip": strings.TrimSpace(raw), "ok": false, "error": "invalid IP address or CIDR"})
+			continue
+		}
+		if seen[ip] {
+			continue
+		}
+		seen[ip] = true
+		res := map[string]any{"ip": ip, "ok": true}
+		switch action {
+		case "block":
+			if protected, why := h.cfg.TargetProtected(ip); protected {
+				res["ok"] = false
+				res["error"] = why
+				break
+			}
+			if err := h.mtClient.BlockIP(ip, "Bulk block from dashboard"); err != nil {
+				res["ok"] = false
+				res["error"] = err.Error()
+			}
+		case "unblock":
+			if err := h.mtClient.UnblockIP(ip); err != nil {
+				res["ok"] = false
+				res["error"] = err.Error()
+			}
+		case "whitelist":
+			entry, added, persistErr := h.cfg.AddWhitelistEntry(ip)
+			res["ip"] = entry
+			res["added"] = added
+			if persistErr != nil {
+				res["warning"] = persistErr.Error()
+			}
+			if _, network, err := config.ParseTarget(ip); err == nil && network != nil {
+				removed, unblockErr := h.unblockRouterEntries(func(candidate *net.IPNet) bool {
+					return networksOverlap(candidate, network)
+				})
+				res["unblocked"] = removed
+				if unblockErr != nil {
+					res["unblock_error"] = unblockErr.Error()
+				}
+			}
+		}
+		results = append(results, res)
+	}
+	h.audit(r, "bulk-"+action, strings.Join(req.IPs, ","), fmt.Sprintf("%d targets", len(seen)))
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"action":  action,
+		"results": results,
+		"entries": h.cfg.WhitelistEntries(),
+	})
+}
+
+func (h *DashboardHandler) handleAudit(w http.ResponseWriter, r *http.Request) {
+	limit := 50
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(h.store.GetAudit(limit))
+}
+
+func metricLabel(value string) string {
+	value = strings.ReplaceAll(value, `\`, `\\`)
+	value = strings.ReplaceAll(value, `"`, `\"`)
+	return strings.ReplaceAll(value, "\n", `\n`)
+}
+
+// handleMetrics serves the Prometheus text exposition format.
+func (h *DashboardHandler) handleMetrics(w http.ResponseWriter, r *http.Request) {
+	stats := h.store.GetStats()
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	var b strings.Builder
+	write := func(format string, args ...any) { fmt.Fprintf(&b, format, args...) }
+
+	write("# HELP msuite_honeypot_attacks_total Attack events recorded.\n")
+	write("# TYPE msuite_honeypot_attacks_total counter\n")
+	write("msuite_honeypot_attacks_total %d\n", stats.TotalAttacks)
+	write("# HELP msuite_honeypot_attacks_last_24h Attack events in the last 24 hours.\n")
+	write("# TYPE msuite_honeypot_attacks_last_24h gauge\n")
+	write("msuite_honeypot_attacks_last_24h %d\n", stats.AttacksLast24h)
+	write("# HELP msuite_honeypot_router_blocks Entries in the MikroTik address list.\n")
+	write("# TYPE msuite_honeypot_router_blocks gauge\n")
+	write("msuite_honeypot_router_blocks %d\n", stats.BlockedIPsCount)
+	write("# HELP msuite_honeypot_whitelist_entries Explicit whitelist entries.\n")
+	write("# TYPE msuite_honeypot_whitelist_entries gauge\n")
+	write("msuite_honeypot_whitelist_entries %d\n", len(h.cfg.WhitelistEntries()))
+	lan := 0
+	if h.cfg.DoNotBlockLANEnabled() {
+		lan = 1
+	}
+	write("# HELP msuite_honeypot_do_not_block_lan Whether LAN protection is enabled.\n")
+	write("# TYPE msuite_honeypot_do_not_block_lan gauge\n")
+	write("msuite_honeypot_do_not_block_lan %d\n", lan)
+	write("# HELP msuite_honeypot_uptime_seconds Seconds since the dashboard started.\n")
+	write("# TYPE msuite_honeypot_uptime_seconds gauge\n")
+	write("msuite_honeypot_uptime_seconds %.0f\n", time.Since(h.started).Seconds())
+	write("# HELP msuite_honeypot_build_info Build information.\n")
+	write("# TYPE msuite_honeypot_build_info gauge\n")
+	write("msuite_honeypot_build_info{version=\"1.4.0\"} 1\n")
+	for ip, hits := range stats.TopIPs {
+		write("msuite_honeypot_top_source_ip{ip=\"%s\"} %d\n", metricLabel(ip), hits)
+	}
+	for path, hits := range stats.TopPaths {
+		write("msuite_honeypot_top_path{path=\"%s\"} %d\n", metricLabel(path), hits)
+	}
+	for category, hits := range stats.TopCategories {
+		write("msuite_honeypot_category_total{category=\"%s\"} %d\n", metricLabel(category), hits)
+	}
+	_, _ = w.Write([]byte(b.String()))
 }

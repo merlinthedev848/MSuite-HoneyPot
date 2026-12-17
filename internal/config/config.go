@@ -66,6 +66,18 @@ type Config struct {
 	StatePath       string `json:"state_path"`
 	AbuseIPDBAPIKey string `json:"abuseipdb_api_key"`
 
+	// Dashboard access. An empty token leaves the dashboard open, so keep it
+	// on a management network. A token enables HTTP Basic (password) and
+	// Bearer authorization.
+	DashboardToken string `json:"dashboard_token"`
+
+	// Alerting. Any configured channel receives a throttled message for new
+	// nullroutes. AlertMinInterval is a Go duration such as "1m".
+	AlertWebhookURL     string `json:"alert_webhook_url"`
+	AlertTelegramToken  string `json:"alert_telegram_token"`
+	AlertTelegramChatID string `json:"alert_telegram_chat_id"`
+	AlertMinInterval    string `json:"alert_min_interval"`
+
 	// Range nullroute. One address never blocks its prefix. The prefix is
 	// added only after RangeBlockMinIPs distinct addresses inside RangeBlockWindow.
 	RangeBlockMinIPs int    `json:"range_block_min_ips"`
@@ -231,6 +243,18 @@ func LoadConfig() (*Config, error) {
 			}
 		}
 	}
+	if v := os.Getenv("MSUITE_DASHBOARD_TOKEN"); v != "" {
+		cfg.DashboardToken = v
+	}
+	if v := os.Getenv("MSUITE_ALERT_WEBHOOK_URL"); v != "" {
+		cfg.AlertWebhookURL = v
+	}
+	if v := os.Getenv("MSUITE_ALERT_TELEGRAM_TOKEN"); v != "" {
+		cfg.AlertTelegramToken = v
+	}
+	if v := os.Getenv("MSUITE_ALERT_TELEGRAM_CHAT_ID"); v != "" {
+		cfg.AlertTelegramChatID = v
+	}
 
 	// 3. Command Line Flags override
 	if *listenPort > 0 {
@@ -307,6 +331,9 @@ func applyFeatureDefaults(cfg *Config) {
 	if strings.TrimSpace(cfg.RangeBlockWindow) == "" {
 		cfg.RangeBlockWindow = "15m"
 	}
+	if strings.TrimSpace(cfg.AlertMinInterval) == "" {
+		cfg.AlertMinInterval = "1m"
+	}
 	if cfg.StrikeThreshold <= 0 {
 		cfg.StrikeThreshold = 3
 	}
@@ -343,6 +370,18 @@ func (c *Config) RangeWindow() time.Duration {
 	d, err := time.ParseDuration(strings.TrimSpace(c.RangeBlockWindow))
 	if err != nil || d <= 0 {
 		return 15 * time.Minute
+	}
+	return d
+}
+
+// AlertInterval is the minimum gap between alert messages.
+func (c *Config) AlertInterval() time.Duration {
+	if c == nil {
+		return time.Minute
+	}
+	d, err := time.ParseDuration(strings.TrimSpace(c.AlertMinInterval))
+	if err != nil || d <= 0 {
+		return time.Minute
 	}
 	return d
 }

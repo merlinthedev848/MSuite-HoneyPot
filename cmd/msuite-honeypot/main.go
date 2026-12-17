@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/merlinthedev848/msuite-honeypot/internal/alert"
 	"github.com/merlinthedev848/msuite-honeypot/internal/attrib"
 	"github.com/merlinthedev848/msuite-honeypot/internal/config"
 	"github.com/merlinthedev848/msuite-honeypot/internal/honeypot"
@@ -51,7 +52,7 @@ func main() {
 			}
 			return
 		case "version", "-version", "--version", "-v":
-			fmt.Println("MSuite-HoneyPot version 1.3.0 (Nexus: " + updater.DefaultNexusRef + ")")
+			fmt.Println("MSuite-HoneyPot version 1.4.0 (Nexus: " + updater.DefaultNexusRef + ")")
 			return
 		}
 	}
@@ -130,7 +131,7 @@ func main() {
 
 	dashServer := &http.Server{
 		Addr:         fmt.Sprintf(":%d", cfg.DashboardPort),
-		Handler:      dashMux,
+		Handler:      dashHandler.Protect(dashMux),
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 15 * time.Second,
 	}
@@ -149,6 +150,18 @@ func main() {
 				}
 			})
 		}()
+	}
+
+	// 3c. Alerting: one throttled message per new nullroute, fanned out from
+	// the same event stream the dashboard uses.
+	if notifier := alert.New(alert.Config{
+		WebhookURL:     cfg.AlertWebhookURL,
+		TelegramToken:  cfg.AlertTelegramToken,
+		TelegramChatID: cfg.AlertTelegramChatID,
+		MinInterval:    cfg.AlertInterval(),
+	}); notifier != nil {
+		log.Printf("[Alert] Notifications enabled (throttle %s)", cfg.AlertInterval())
+		go notifier.Run(watchCtx, st.Subscribe())
 	}
 
 	// Start Honeypot

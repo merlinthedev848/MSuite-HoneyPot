@@ -10,6 +10,7 @@ import (
 type snapshot struct {
 	Events   []AttackEvent `json:"events"`
 	Reported []string      `json:"abuseipdb_reported,omitempty"`
+	Audit    []AuditEntry  `json:"audit,omitempty"`
 }
 
 // SetStatePath enables saving the attack feed. An empty path keeps it in memory only.
@@ -44,8 +45,10 @@ func (s *Store) Load(path string) error {
 	s.pathStats = make(map[string]int64)
 	s.uaStats = make(map[string]int64)
 	s.categoryStats = make(map[string]int64)
+	s.countryStats = make(map[string]int64)
 	s.ranges = make(map[string]*rangeAccum)
 	s.reported = make(map[string]struct{})
+	s.audit = nil
 	s.nextID = 0
 	events := snap.Events
 	if s.maxEvents > 0 && len(events) > s.maxEvents {
@@ -63,6 +66,9 @@ func (s *Store) Load(path string) error {
 		if ev.Category != "" {
 			s.categoryStats[ev.Category]++
 		}
+		if ev.Country != "" {
+			s.countryStats[ev.Country]++
+		}
 		s.events = append(s.events, ev)
 		s.noteRange(ev)
 	}
@@ -70,6 +76,10 @@ func (s *Store) Load(path string) error {
 		if ip != "" {
 			s.reported[ip] = struct{}{}
 		}
+	}
+	s.audit = snap.Audit
+	if len(s.audit) > maxAuditEntries {
+		s.audit = s.audit[len(s.audit)-maxAuditEntries:]
 	}
 	return nil
 }
@@ -81,7 +91,9 @@ func (s *Store) snapshotLocked() snapshot {
 	for ip := range s.reported {
 		reported = append(reported, ip)
 	}
-	return snapshot{Events: events, Reported: reported}
+	audit := make([]AuditEntry, len(s.audit))
+	copy(audit, s.audit)
+	return snapshot{Events: events, Reported: reported, Audit: audit}
 }
 
 func (s *Store) writeSnapshot(snap snapshot) {

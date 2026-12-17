@@ -197,6 +197,10 @@ http://<HONEYPOT_IP>:8081
 - **Top Targets:** Overview of most heavily targeted files, threat categories, and top scanning IPs.
 - **Manual Control:** Instantly block or unblock any IP in your MikroTik router with one click. Search the live MikroTik nullroute list by IP, IPv4 CIDR, timeout or comment (matches addresses inside CIDR entries too), then remove or whitelist any result directly from the filtered list.
 - **Automatic Nginx Log Tailing:** When `nginx_auto_import` is on (default), the service follows `nginx_access_log`, nullroutes probe addresses as lines are appended, and survives log rotation and truncation. It starts at the end of an existing file; use the Import tab to process history.
+- **Dashboard Analytics & Search:** 24-hour attack timeline, top countries and categories, checkbox selection with bulk block/whitelist/unblock, and a per-IP drill-down with full event history and router-block state.
+- **Dashboard Auth:** Set `dashboard_token` (or `MSUITE_DASHBOARD_TOKEN`) to require HTTP Basic (token as password) or `Authorization: Bearer`. An empty token leaves the dashboard open, so keep it on a management network.
+- **Alerting & Metrics:** New nullroutes can notify a webhook (Slack/Discord style) and/or Telegram, throttled by `alert_min_interval`. Prometheus metrics are served at `/metrics`.
+- **Action Audit Log:** Block, unblock, whitelist, LAN-protection and import actions are recorded (last 500, persisted with the attack feed) and shown in Policy & Config.
 - **Whitelist Button:** Whitelist an IP or CIDR from the Manual Nullroute card, any nullrouted entry, top scanning IPs, or the event inspector. Whitelisting persists to `config.json`, skips future strikes, and removes any overlapping MikroTik address-list entries.
 - **DO NOT BLOCK LAN:** Toggle button (ON by default) that protects `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `127.0.0.0/8`, `169.254.0.0/16`, `::1/128`, `fc00::/7` and `fe80::/10` from manual and automatic nullroutes. Manual blocks that overlap a LAN or whitelisted range are refused, and enabling the toggle removes any protected entries already on the router.
 - **RouterOS Health:** Displays live router board model, CPU load, and connection status.
@@ -215,6 +219,10 @@ http://<HONEYPOT_IP>:8081
 | `/api/whitelist` | `GET` / `POST` | List the whitelist and DO NOT BLOCK LAN state, or whitelist an IP/CIDR (`{"ip": "..."}`) and remove overlapping router blocks |
 | `/api/unwhitelist` | `POST` | Remove an exact whitelist entry (`{"ip": "..."}`) |
 | `/api/lan-protection` | `POST` | Toggle DO NOT BLOCK LAN (`{"enabled": true\|false}`) and clear protected router entries when enabled |
+| `/api/ip?ip=...` | `GET` | Per-IP drill-down: events, first/last seen, router blocks, whitelist and protection state |
+| `/api/bulk` | `POST` | Apply one action to many targets (`{"action": "block\|unblock\|whitelist", "ips": ["..."]}`) |
+| `/api/audit` | `GET` | Recent dashboard actions (persisted audit log) |
+| `/metrics` | `GET` | Prometheus text metrics |
 | `/api/import-log` | `POST` | One-pass Nginx access log import (multipart file or JSON `{"text": "..."}`) |
 
 ---
@@ -244,6 +252,11 @@ Located at `/etc/msuite-honeypot/config.json`:
   "range_block_window": "15m",
   "do_not_block_lan": true,
   "nginx_auto_import": true,
+  "dashboard_token": "",
+  "alert_webhook_url": "",
+  "alert_telegram_token": "",
+  "alert_telegram_chat_id": "",
+  "alert_min_interval": "1m",
   "whitelist_subnets": [
     "127.0.0.0/8",
     "::1/128",

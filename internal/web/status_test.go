@@ -317,3 +317,70 @@ func TestWhitelistAndLANProtectionEndpoints(t *testing.T) {
 		t.Fatalf("entries after unwhitelist = %v", cfg.WhitelistEntries())
 	}
 }
+
+func TestDashboardAuthToken(t *testing.T) {
+	cfg := &config.Config{DashboardToken: "secret"}
+	h := NewDashboardHandler(cfg, store.NewStore(4), mikrotik.NewClient(cfg))
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	protected := h.Protect(next)
+
+	cases := []struct {
+		name   string
+		setup  func(*http.Request)
+		status int
+	}{
+		{"no credentials", func(*http.Request) {}, http.StatusUnauthorized},
+		{"wrong bearer", func(r *http.Request) { r.Header.Set("Authorization", "Bearer nope") }, http.StatusUnauthorized},
+		{"bearer", func(r *http.Request) { r.Header.Set("Authorization", "Bearer secret") }, http.StatusNoContent},
+		{"basic", func(r *http.Request) { r.SetBasicAuth("admin", "secret") }, http.StatusNoContent},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/stats", nil)
+			tc.setup(req)
+			rec := httptest.NewRecorder()
+			protected.ServeHTTP(rec, req)
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
+			}
+		})
+	}
+
+	// An empty token leaves the dashboard open.
+	open := NewDashboardHandler(&config.Config{}, store.NewStore(4), mikrotik.NewClient(&config.Config{}))
+	rec := httptest.NewRecorder()
+	open.Protect(next).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("open dashboard status = %d", rec.Code)
+	}
+}
+
+func TestMetricsAndAuditEndpoints(t *testing.T) {
+	cfg := &config.Config{DoNotBlockLAN: true}
+	st := store.NewStore(10)
+	st.AddEvent(store.AttackEvent{ClientIP: "203.0.113.10", Path: "/wp-login.php", Category: "wordpress_probe", Country: "US", Blocked: true})
+	h := NewDashboardHandler(cfg, st, mikrotik.NewClient(cfg))
+	h.audit(httptest.NewRequest(http.MethodPost, "/api/block", nil), "block", "203.0.113.10", "manual")
+
+	rec := httptest.NewRecorder()
+	h.handleMetrics(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := rec.Body.String()
+	for _, want := range []string{"msuite_honeypot_attacks_total 1", "msuite_honeypot_do_not_block_lan 1", "msuite_honeypot_category_total{category=\"wordpress_probe\"} 1", "msuite_honeypot_top_source_ip{ip=\"203.0.113.10\"} 1"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("metrics missing %q:\n%s", want, body)
+		}
+	}
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Fatalf("metrics content type = %q", ct)
+	}
+
+	rec = httptest.NewRecorder()
+	h.handleAudit(rec, httptest.NewRequest(http.MethodGet, "/api/audit?limit=5", nil))
+	var entries []store.AuditEntry
+	if err := json.Unmarshal(rec.Body.Bytes(), &entries); err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Action != "block" || entries[0].Target != "203.0.113.10" {
+		t.Fatalf("audit entries = %+v", entries)
+	}
+}

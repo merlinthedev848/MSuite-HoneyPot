@@ -935,6 +935,66 @@
             flex: none;
         }
 
+        /* Analytics */
+        .analytics-grid {
+            display: grid;
+            grid-template-columns: 2fr 1fr 1fr;
+            gap: 18px;
+        }
+
+        @media (max-width: 900px) {
+            .analytics-grid { grid-template-columns: 1fr; }
+        }
+
+        .timeline-bars {
+            display: flex;
+            align-items: flex-end;
+            gap: 4px;
+            height: 110px;
+            padding: 8px 0 18px;
+        }
+
+        .timeline-bar {
+            flex: 1;
+            min-height: 2px;
+            border-radius: 3px 3px 0 0;
+            background: linear-gradient(180deg, var(--accent-blue-bright), var(--accent-blue));
+            position: relative;
+        }
+
+        .timeline-bar span {
+            position: absolute;
+            bottom: -16px;
+            left: -4px;
+            right: -4px;
+            text-align: center;
+            font-size: 8px;
+            color: var(--text-muted);
+            white-space: nowrap;
+        }
+
+        .ip-link {
+            color: var(--accent-blue-bright);
+            text-decoration: none;
+            font-weight: 700;
+        }
+
+        .ip-link:hover { text-decoration: underline; }
+
+        .bulk-bar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin: 0 0 10px;
+            padding: 8px 10px;
+            border-radius: 8px;
+            background: rgba(59, 130, 246, 0.08);
+            border: 1px solid rgba(59, 130, 246, 0.2);
+        }
+
+        .event-check { width: 14px; height: 14px; cursor: pointer; }
+
         /* Tables */
         .table-wrap {
             overflow-x: auto;
@@ -1308,7 +1368,7 @@
                     <span class="pulse-dot"></span>
                     <span>Engine Active</span>
                 </span>
-                <span class="version-badge">v1.3.0</span>
+                <span class="version-badge">v1.4.0</span>
             </div>
         </aside>
 
@@ -1483,6 +1543,30 @@
                         </div>
                     </div>
 
+                    <!-- Attack Analytics -->
+                    <div class="card" style="margin-top:14px;">
+                        <div class="card-header">
+                            <div class="card-title-group">
+                                <h2>Attack Analytics</h2>
+                                <span class="badge-live badge-blue">LAST 24 HOURS</span>
+                            </div>
+                        </div>
+                        <div class="analytics-grid">
+                            <div>
+                                <div class="config-k">Hourly Volume</div>
+                                <div class="timeline-bars" id="timeline-bars"></div>
+                            </div>
+                            <div>
+                                <div class="config-k">Top Countries</div>
+                                <div class="panel-list" id="top-countries-list"><div class="muted">No attribution yet.</div></div>
+                            </div>
+                            <div>
+                                <div class="config-k">Categories</div>
+                                <div class="panel-list" id="top-categories-list"><div class="muted">No categories yet.</div></div>
+                            </div>
+                        </div>
+                    </div>
+
                     <!-- Overview Recent Preview -->
                     <div class="card">
                         <div class="card-header">
@@ -1547,10 +1631,18 @@
                                 <button class="btn btn-secondary" onclick="clearFilters()">Reset</button>
                             </div>
                         </div>
+                        <div class="bulk-bar" id="bulk-bar" style="display:none;">
+                            <strong class="mono" style="font-size:11px;" id="bulk-count">0 selected</strong>
+                            <button class="btn btn-danger btn-row-sm" onclick="bulkAction('block')">Block</button>
+                            <button class="btn btn-whitelist btn-row-sm" onclick="bulkAction('whitelist')">Whitelist</button>
+                            <button class="btn btn-secondary btn-row-sm" onclick="bulkAction('unblock')">Unblock</button>
+                            <button class="btn btn-secondary btn-row-sm" onclick="clearSelection()">Clear</button>
+                        </div>
                         <div class="table-wrap">
                             <table>
                                 <thead>
                                     <tr>
+                                        <th style="width:26px;"><input type="checkbox" class="event-check" id="select-all-events" aria-label="Select all events" onchange="toggleSelectAll(this.checked)"></th>
                                         <th>Timestamp</th>
                                         <th>Source IP</th>
                                         <th>Owner / ASN</th>
@@ -1562,7 +1654,7 @@
                                     </tr>
                                 </thead>
                                 <tbody id="attack-rows">
-                                    <tr><td colspan="8">Listening for incoming probes from Nginx...</td></tr>
+                                    <tr><td colspan="9">Listening for incoming probes from Nginx...</td></tr>
                                 </tbody>
                             </table>
                         </div>
@@ -1734,6 +1826,16 @@
                             <div class="config-kv"><div class="config-k">Status</div><div class="config-v">Loading...</div></div>
                         </div>
                     </div>
+
+                    <div class="card" style="margin-top:14px;">
+                        <div class="card-header">
+                            <h2>Action Audit Log</h2>
+                            <span class="badge-live" id="audit-badge">RECENT</span>
+                        </div>
+                        <div class="panel-list" id="audit-log">
+                            <div class="muted">Loading audit entries...</div>
+                        </div>
+                    </div>
                 </section>
             </main>
         </div>
@@ -1756,6 +1858,28 @@
                 <button class="btn btn-secondary" onclick="closeEventModal()">Close</button>
                 <button class="btn btn-whitelist" id="modal-whitelist-btn">Whitelist IP</button>
                 <button class="btn" id="modal-block-btn">Block IP</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- IP Drill-Down Modal -->
+    <div class="modal-backdrop" id="ip-modal" onclick="if(event.target===this) closeIPModal()">
+        <div class="modal-card">
+            <div class="modal-head">
+                <div>
+                    <div style="font-size:10px; text-transform:uppercase; letter-spacing:0.1em; color:#60a5fa;">IP Drill-Down</div>
+                    <div style="font-size:15px; font-weight:700;" id="ip-modal-title">—</div>
+                </div>
+                <button class="icon-btn-26" onclick="closeIPModal()" aria-label="Close">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+            </div>
+            <div class="modal-body" id="ip-modal-body"></div>
+            <div class="modal-foot">
+                <button class="btn btn-secondary" onclick="closeIPModal()">Close</button>
+                <button class="btn btn-whitelist" id="ip-modal-whitelist-btn">Whitelist</button>
+                <button class="btn btn-danger" id="ip-modal-unblock-btn">Unblock</button>
+                <button class="btn" id="ip-modal-block-btn">Block</button>
             </div>
         </div>
     </div>
@@ -1785,6 +1909,7 @@
         let rawEvents = [];
         let activeES = null;
         let pendingUnblockIP = null;
+        let selectedEventIds = new Set();
 
         const tabNames = {
             overview: 'Overview',
@@ -1896,7 +2021,7 @@
                     if (ipEntries.length > 0) {
                         ipsDiv.innerHTML = ipEntries.map(([k, v]) => `
                             <div class="list-item">
-                                <span class="list-item-title"><strong>${escapeHtml(k)}</strong> <span class="muted">(${v})</span></span>
+                                <span class="list-item-title"><a href="#" class="ip-link" onclick="openIPModal('${escapeHtml(k)}'); return false;">${escapeHtml(k)}</a> <span class="muted">(${v})</span></span>
                                 <span class="list-item-actions">
                                     <button class="btn btn-whitelist btn-row-sm" onclick="submitWhitelist('${escapeHtml(k)}')">Whitelist</button>
                                     <button class="btn btn-danger" onclick="askUnblock('${escapeHtml(k)}')">Unblock</button>
@@ -1904,6 +2029,33 @@
                             </div>
                         `).join('');
                     }
+
+                    const timeline = data.timeline || [];
+                    const barsEl = document.getElementById('timeline-bars');
+                    if (barsEl && timeline.length) {
+                        const maxT = Math.max(1, ...timeline.map(b => b.count));
+                        barsEl.innerHTML = timeline.map((b, i) => {
+                            const h = Math.max(2, Math.round((b.count / maxT) * 100));
+                            const label = i % 4 === 0 ? new Date(b.hour).getHours() + ':00' : '';
+                            return `<div class="timeline-bar" style="height:${h}%" title="${new Date(b.hour).toLocaleString()} — ${b.count} events"><span>${label}</span></div>`;
+                        }).join('');
+                    }
+                    const countriesEl = document.getElementById('top-countries-list');
+                    if (countriesEl) {
+                        const cEntries = data.top_countries ? Object.entries(data.top_countries).sort((a, b) => b[1] - a[1]) : [];
+                        countriesEl.innerHTML = cEntries.length
+                            ? cEntries.map(([k, v]) => `<div class="list-item"><span class="list-item-title">${escapeHtml(k)}</span><span class="list-item-count">${v}</span></div>`).join('')
+                            : '<div class="muted">No attribution yet.</div>';
+                    }
+                    const categoriesEl = document.getElementById('top-categories-list');
+                    if (categoriesEl) {
+                        const catEntries = data.top_categories ? Object.entries(data.top_categories).sort((a, b) => b[1] - a[1]) : [];
+                        categoriesEl.innerHTML = catEntries.length
+                            ? catEntries.map(([k, v]) => `<div class="list-item"><span class="list-item-title">${escapeHtml((k || 'unknown').replaceAll('_', ' '))}</span><span class="list-item-count">${v}</span></div>`).join('')
+                            : '<div class="muted">No categories yet.</div>';
+                    }
+                    const caption = document.getElementById('sparkline-caption');
+                    if (caption) caption.innerText = (data.attacks_last_24h || 0) + ' events in the last 24h across recent buckets';
                 }).catch(() => {});
         }
 
@@ -2218,10 +2370,12 @@
             const timeStr = new Date(ev.timestamp).toLocaleTimeString();
             const methodClass = ev.method === 'POST' ? 'method-pill post' : 'method-pill';
             const agent = ev.user_agent || 'Unknown';
+            const checked = selectedEventIds.has(ev.id) ? 'checked' : '';
             return `
                 <tr onclick="openEventModal(${idx})">
+                    <td class="nowrap"><input type="checkbox" class="event-check" aria-label="Select event" ${checked} onclick="event.stopPropagation()" onchange="toggleEventSelected(${ev.id}, this.checked)"></td>
                     <td class="muted nowrap">${timeStr}</td>
-                    <td class="mono"><strong>${escapeHtml(ev.client_ip)}</strong></td>
+                    <td class="mono"><a href="#" class="ip-link" onclick="event.stopPropagation(); openIPModal('${escapeHtml(ev.client_ip)}'); return false;"><strong>${escapeHtml(ev.client_ip)}</strong></a></td>
                     <td>${ownerCell(ev)}</td>
                     <td class="nowrap"><span class="${methodClass}">${escapeHtml(ev.method)}</span></td>
                     <td class="mono">${hostCell(ev.host)}</td>
@@ -2270,7 +2424,7 @@
             document.getElementById('nav-event-count').innerText = rawEvents.length;
 
             if (indexed.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="8">${query || actionFilter !== 'all' ? 'No events matching current filter.' : 'Listening for incoming probes from Nginx...'}</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="9">${query || actionFilter !== 'all' ? 'No events matching current filter.' : 'Listening for incoming probes from Nginx...'}</td></tr>`;
                 return;
             }
             tbody.innerHTML = indexed.map(({ev, idx}) => renderAttackRowHtml(ev, idx)).join('');
@@ -2280,6 +2434,67 @@
             document.getElementById('filter-input').value = '';
             document.getElementById('filter-action').value = 'all';
             applyFilter();
+        }
+
+        function toggleEventSelected(id, checked) {
+            if (checked) selectedEventIds.add(id);
+            else selectedEventIds.delete(id);
+            updateBulkBar();
+        }
+
+        function toggleSelectAll(checked) {
+            document.querySelectorAll('#attack-rows .event-check').forEach(cb => { cb.checked = checked; });
+            rawEvents.forEach(ev => {
+                if (checked) selectedEventIds.add(ev.id);
+                else selectedEventIds.delete(ev.id);
+            });
+            updateBulkBar();
+        }
+
+        function clearSelection() {
+            selectedEventIds.clear();
+            const all = document.getElementById('select-all-events');
+            if (all) all.checked = false;
+            document.querySelectorAll('#attack-rows .event-check').forEach(cb => { cb.checked = false; });
+            updateBulkBar();
+        }
+
+        function updateBulkBar() {
+            const bar = document.getElementById('bulk-bar');
+            const count = document.getElementById('bulk-count');
+            if (!bar || !count) return;
+            bar.style.display = selectedEventIds.size > 0 ? 'flex' : 'none';
+            count.innerText = selectedEventIds.size + ' selected';
+        }
+
+        function bulkAction(action) {
+            const events = rawEvents.filter(ev => selectedEventIds.has(ev.id));
+            const ips = [...new Set(events.map(ev => ev.client_ip).filter(Boolean))];
+            if (ips.length === 0) {
+                showToast('Select at least one event');
+                return;
+            }
+            fetch('/api/bulk', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({action: action, ips: ips})
+            }).then(r => r.json().then(res => ({ok: r.ok, res})).catch(() => ({ok: false, res: {}}))).then(({ok, res}) => {
+                if (!ok || !res || res.error) {
+                    showToast('Bulk ' + action + ' failed: ' + ((res && res.error) || 'request failed'));
+                    return;
+                }
+                const results = res.results || [];
+                const failed = results.filter(x => !x.ok);
+                showToast('Bulk ' + action + ': ' + (results.length - failed.length) + ' ok, ' + failed.length + ' failed');
+                failed.slice(0, 3).forEach(x => showToast(x.ip + ': ' + (x.error || 'failed')));
+                clearSelection();
+                if (action === 'whitelist') {
+                    renderWhitelist(res.entries || []);
+                    loadWhitelist();
+                }
+                updateStats();
+                loadAudit();
+            }).catch(e => showToast('Error: ' + e));
         }
 
         function prependAttackRow(ev) {
@@ -2317,6 +2532,84 @@
 
         function closeEventModal() {
             document.getElementById('event-modal').classList.remove('open');
+        }
+
+        function openIPModal(ip) {
+            ip = (ip || '').trim();
+            if (!ip) return;
+            const modal = document.getElementById('ip-modal');
+            const body = document.getElementById('ip-modal-body');
+            document.getElementById('ip-modal-title').innerText = ip;
+            body.innerHTML = '<div class="muted">Loading ' + escapeHtml(ip) + '...</div>';
+            modal.classList.add('open');
+            fetch('/api/ip?ip=' + encodeURIComponent(ip))
+                .then(r => r.json())
+                .then(data => {
+                    if (data.error) {
+                        body.innerHTML = '<div class="muted">' + escapeHtml(data.error) + '</div>';
+                        return;
+                    }
+                    const blocks = (data.router_blocks || []).length
+                        ? data.router_blocks.map(b => `<div class="list-item"><span class="list-item-title"><strong>${escapeHtml(b.address)}</strong>${b.timeout ? ' <span class="muted">(' + escapeHtml(b.timeout) + ')</span>' : ''}</span></div>`).join('')
+                        : '<div class="muted">Not currently nullrouted.</div>';
+                    const eventRows = (data.events || []).slice(0, 15).map(ev => `
+                        <tr>
+                            <td class="muted nowrap">${new Date(ev.timestamp).toLocaleString()}</td>
+                            <td class="mono path-cell" title="${escapeHtml(ev.path)}">${escapeHtml(ev.path)}</td>
+                            <td class="nowrap">${actionBadgeHtml(ev)}</td>
+                        </tr>
+                    `).join('');
+                    body.innerHTML = `
+                        <div class="config-grid">
+                            <div class="config-kv"><div class="config-k">Total Events</div><div class="config-v">${data.total_events || 0}</div></div>
+                            <div class="config-kv"><div class="config-k">Whitelisted</div><div class="config-v">${data.whitelisted ? 'Yes' : 'No'}</div></div>
+                            <div class="config-kv"><div class="config-k">LAN / Protected</div><div class="config-v" style="font-size:12px;">${data.protected ? 'Yes' : 'No'}${data.protected_reason ? ' — ' + escapeHtml(data.protected_reason) : ''}</div></div>
+                            <div class="config-kv"><div class="config-k">First / Last Seen</div><div class="config-v" style="font-size:12px;">${data.first_seen ? new Date(data.first_seen).toLocaleString() : '—'}<br>${data.last_seen ? new Date(data.last_seen).toLocaleString() : '—'}</div></div>
+                        </div>
+                        <div><div class="config-k">Router Blocks</div><div class="panel-list">${blocks}</div></div>
+                        <div><div class="config-k">Recent Events</div>
+                            <div class="table-wrap" style="max-height:220px;">
+                                <table>
+                                    <thead><tr><th>Time</th><th>Path</th><th>Action</th></tr></thead>
+                                    <tbody>${eventRows || '<tr><td colspan="3">No events recorded.</td></tr>'}</tbody>
+                                </table>
+                            </div>
+                        </div>
+                    `;
+                    document.getElementById('ip-modal-block-btn').onclick = () => { closeIPModal(); submitBlock(data.ip, 'Block from IP drill-down'); };
+                    document.getElementById('ip-modal-unblock-btn').onclick = () => { closeIPModal(); askUnblock(data.ip); };
+                    document.getElementById('ip-modal-whitelist-btn').onclick = () => { closeIPModal(); submitWhitelist(data.ip, 'Whitelisted from IP drill-down'); };
+                })
+                .catch(() => { body.innerHTML = '<div class="muted">Could not load details.</div>'; });
+        }
+
+        function closeIPModal() {
+            document.getElementById('ip-modal').classList.remove('open');
+        }
+
+        function loadAudit() {
+            fetch('/api/audit?limit=50')
+                .then(r => r.json())
+                .then(entries => {
+                    const el = document.getElementById('audit-log');
+                    const badge = document.getElementById('audit-badge');
+                    if (badge) badge.innerText = Array.isArray(entries) ? entries.length + ' RECENT' : 'RECENT';
+                    if (!el) return;
+                    if (!Array.isArray(entries) || entries.length === 0) {
+                        el.innerHTML = '<div class="muted">No dashboard actions recorded yet.</div>';
+                        return;
+                    }
+                    el.innerHTML = entries.map(e => `
+                        <div class="list-item">
+                            <span class="list-item-title" style="white-space:normal; overflow:visible;">
+                                <strong>${escapeHtml(e.action)}</strong> ${escapeHtml(e.target || '')}
+                                <div class="muted" style="font-size:10px; margin-top:2px;">
+                                    ${new Date(e.time).toLocaleString()}${e.remote ? ' from ' + escapeHtml(e.remote) : ''}${e.detail ? ' — ' + escapeHtml(e.detail) : ''}
+                                </div>
+                            </span>
+                        </div>
+                    `).join('');
+                }).catch(() => {});
         }
 
         function askUnblock(ip) {
@@ -2475,6 +2768,9 @@
                         ['Whitelisted CIDRs', String(cfg.whitelist_count || 0)],
                         ['DO NOT BLOCK LAN', cfg.do_not_block_lan ? 'Enabled' : 'Disabled'],
                         ['Nginx Auto-Import', cfg.nginx_auto_import ? ('Watching ' + (cfg.nginx_access_log || '')) : 'Disabled'],
+                        ['Dashboard Auth', cfg.auth_enabled ? 'Token required' : 'Open (management network only)'],
+                        ['Alerting', cfg.alerting_enabled ? 'Enabled' : 'Disabled'],
+                        ['Metrics Endpoint', '/metrics'],
                         ['Trusted Proxies', String(cfg.trusted_proxy_count || 0)],
                         ['AbuseIPDB Reporting', cfg.abuseipdb_enabled ? 'Enabled' : 'Disabled']
                     ];
@@ -2558,11 +2854,15 @@
             checkMikroTik();
             loadConfigSummary();
             loadWhitelist();
+            loadAudit();
             fetch('/api/events?limit=80')
                 .then(r => r.json())
                 .then(events => {
                     if (Array.isArray(events)) {
                         rawEvents = events;
+                        const liveIds = new Set(rawEvents.map(e => e.id));
+                        [...selectedEventIds].forEach(id => { if (!liveIds.has(id)) selectedEventIds.delete(id); });
+                        updateBulkBar();
                         applyFilter();
                         renderOverviewRows();
                         updateVisualIntel();

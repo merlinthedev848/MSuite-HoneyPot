@@ -78,3 +78,46 @@ func TestRangesGroupByWHOISPrefix(t *testing.T) {
 		t.Fatal("a hit with no host and no prefix must stay in the log")
 	}
 }
+
+func TestSearchEventsAuditAndAnalytics(t *testing.T) {
+	st := NewStore(10)
+	now := time.Now()
+	st.AddEvent(AttackEvent{Timestamp: now.Add(-2 * time.Hour), ClientIP: "203.0.113.10", Path: "/wp-login.php", Category: "wordpress_probe", Country: "US", Blocked: true, CIDR: "203.0.113.0/24"})
+	st.AddEvent(AttackEvent{Timestamp: now, ClientIP: "198.51.100.7", Path: "/.env", Category: "env_secret_probe", Country: "NL", Blocked: false})
+
+	exact := st.SearchEvents(EventFilter{IP: "203.0.113.10"})
+	if len(exact) != 1 || exact[0].ClientIP != "203.0.113.10" {
+		t.Fatalf("exact IP search = %+v", exact)
+	}
+	if got := st.SearchEvents(EventFilter{IP: "203.0.113.0/24"}); len(got) != 1 {
+		t.Fatalf("CIDR search = %+v", got)
+	}
+	if got := st.SearchEvents(EventFilter{Query: "wp-login"}); len(got) != 1 || got[0].Path != "/wp-login.php" {
+		t.Fatalf("text search = %+v", got)
+	}
+	if got := st.SearchEvents(EventFilter{Action: "blocked"}); len(got) != 1 || !got[0].Blocked {
+		t.Fatalf("blocked search = %+v", got)
+	}
+	if got := st.SearchEvents(EventFilter{Category: "env_secret_probe"}); len(got) != 1 || got[0].ClientIP != "198.51.100.7" {
+		t.Fatalf("category search = %+v", got)
+	}
+
+	st.AddAudit(AuditEntry{Action: "whitelist", Target: "203.0.113.0/24", Remote: "10.0.0.5"})
+	st.AddAudit(AuditEntry{Action: "block", Target: "198.51.100.7"})
+	audit := st.GetAudit(10)
+	if len(audit) != 2 || audit[0].Action != "block" || audit[1].Remote != "10.0.0.5" {
+		t.Fatalf("audit = %+v", audit)
+	}
+
+	stats := st.GetStats()
+	if stats.TopCountries["US"] != 1 || stats.TopCountries["NL"] != 1 {
+		t.Fatalf("countries = %v", stats.TopCountries)
+	}
+	var timeline int64
+	for _, bucket := range stats.Timeline {
+		timeline += bucket.Count
+	}
+	if timeline != 2 || stats.AttacksLast24h != 2 {
+		t.Fatalf("timeline = %+v last24 = %d", stats.Timeline, stats.AttacksLast24h)
+	}
+}

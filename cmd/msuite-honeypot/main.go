@@ -80,7 +80,10 @@ func main() {
 	mt := mikrotik.NewClient(cfg)
 
 	if cfg.ImportOnce {
-		if err := runImport(cfg, mt, st); err != nil {
+		err := runImport(cfg, mt, st)
+		// Imports exit immediately; save the debounced attack feed before returning.
+		st.Flush()
+		if err != nil {
 			log.Fatalf("[Import] %v", err)
 		}
 		return
@@ -196,6 +199,7 @@ func main() {
 
 	_ = hpServer.Shutdown(ctx)
 	_ = dashServer.Shutdown(ctx)
+	st.Flush()
 	log.Println("[System] Servers stopped cleanly.")
 }
 

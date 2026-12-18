@@ -109,6 +109,7 @@ type Store struct {
 	reported      map[string]struct{}
 	statePath     string
 	saveMu        sync.Mutex
+	flushTimer    *time.Timer
 	snapSeq       uint64
 	writtenSeq    uint64
 }
@@ -169,11 +170,8 @@ func (s *Store) AddEvent(event AttackEvent) AttackEvent {
 	}
 	s.events = append(s.events, event)
 	s.noteRange(event)
-	s.snapSeq++
-	snap := s.snapshotLocked()
-	snap.seq = s.snapSeq
 	s.lock.Unlock()
-	s.writeSnapshot(snap)
+	s.scheduleSnapshot()
 
 	// Broadcast to SSE subscribers
 	s.subsLock.Lock()
@@ -200,11 +198,8 @@ func (s *Store) AddAudit(entry AuditEntry) {
 	if len(s.audit) > maxAuditEntries {
 		s.audit = s.audit[len(s.audit)-maxAuditEntries:]
 	}
-	s.snapSeq++
-	snap := s.snapshotLocked()
-	snap.seq = s.snapSeq
 	s.lock.Unlock()
-	s.writeSnapshot(snap)
+	s.scheduleSnapshot()
 }
 
 // GetAudit returns the newest audit entries first.
@@ -385,11 +380,8 @@ func (s *Store) MarkReported(ip string) {
 		s.reported = make(map[string]struct{})
 	}
 	s.reported[ip] = struct{}{}
-	s.snapSeq++
-	snap := s.snapshotLocked()
-	snap.seq = s.snapSeq
 	s.lock.Unlock()
-	s.writeSnapshot(snap)
+	s.scheduleSnapshot()
 }
 
 func (s *Store) GetRecentEvents(limit int) []AttackEvent {

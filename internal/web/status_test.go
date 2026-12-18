@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/merlinthedev848/msuite-honeypot/internal/config"
 	"github.com/merlinthedev848/msuite-honeypot/internal/mikrotik"
@@ -398,6 +399,100 @@ func TestUnblockEndpointKeepsLiteralRouterOSID(t *testing.T) {
 	}
 	if _, other := blocks["*2B"]; !other {
 		t.Fatal("unrelated block was removed")
+	}
+}
+
+func TestStatsDoesNotWaitForRouterAndCoalescesRefreshes(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	release := make(chan struct{})
+	released := false
+	releaseRouter := func() {
+		mu.Lock()
+		if !released {
+			released = true
+			close(release)
+		}
+		mu.Unlock()
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/rest/ip/firewall/address-list" {
+			mu.Lock()
+			calls++
+			mu.Unlock()
+			<-release
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `[{".id":"*1","address":"203.0.113.9","list":"MSuite-Blacklist","timeout":"7d"}]`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	defer releaseRouter()
+
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, _ := strconv.Atoi(u.Port())
+	cfg := &config.Config{
+		MikroTikEnabled:  true,
+		MikroTikHost:     "127.0.0.1",
+		MikroTikPort:     port,
+		MikroTikUser:     "admin",
+		MikroTikPassword: "secret",
+		MikroTikList:     "MSuite-Blacklist",
+		MikroTikTimeout:  "7d",
+	}
+	st := store.NewStore(10)
+	h := NewDashboardHandler(cfg, st, mikrotik.NewClient(cfg))
+
+	start := time.Now()
+	rec := httptest.NewRecorder()
+	h.handleStats(rec, httptest.NewRequest(http.MethodGet, "/api/stats", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stats status = %d", rec.Code)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("stats request waited %s for the router", elapsed)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		mu.Lock()
+		n := calls
+		mu.Unlock()
+		if n >= 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("background router refresh did not start")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	for i := 0; i < 4; i++ {
+		h.handleStats(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/api/stats", nil))
+	}
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	n := calls
+	mu.Unlock()
+	if n != 1 {
+		t.Fatalf("router list fetched %d times for concurrent stats polls, want 1", n)
+	}
+
+	releaseRouter()
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		blocks := st.GetStats().RouterBlocks
+		if len(blocks) == 1 && blocks[0].Address == "203.0.113.9" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("router blocks were not refreshed asynchronously: %+v", blocks)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

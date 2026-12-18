@@ -5,7 +5,13 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 )
+
+// snapshotDebounce is how long bursts of events are coalesced before the
+// attack feed is rewritten. Writing the whole feed on every single request
+// stalls the honeypot under a scan flood.
+const snapshotDebounce = 500 * time.Millisecond
 
 type snapshot struct {
 	Events   []AttackEvent `json:"events"`
@@ -95,6 +101,49 @@ func (s *Store) snapshotLocked() snapshot {
 	audit := make([]AuditEntry, len(s.audit))
 	copy(audit, s.audit)
 	return snapshot{Events: events, Reported: reported, Audit: audit}
+}
+
+// scheduleSnapshot coalesces bursts of events into one debounced state write.
+func (s *Store) scheduleSnapshot() {
+	s.saveMu.Lock()
+	if s.statePath != "" && s.flushTimer == nil {
+		s.flushTimer = time.AfterFunc(snapshotDebounce, s.flushSnapshot)
+	}
+	s.saveMu.Unlock()
+}
+
+func (s *Store) flushSnapshot() {
+	s.saveMu.Lock()
+	s.flushTimer = nil
+	s.saveMu.Unlock()
+
+	s.lock.Lock()
+	s.snapSeq++
+	snap := s.snapshotLocked()
+	snap.seq = s.snapSeq
+	s.lock.Unlock()
+	s.writeSnapshot(snap)
+}
+
+// Flush writes the attack feed immediately and cancels a pending debounced save.
+// Call it during shutdown so the newest events are not lost.
+func (s *Store) Flush() {
+	s.saveMu.Lock()
+	if s.flushTimer != nil {
+		s.flushTimer.Stop()
+		s.flushTimer = nil
+	}
+	hasState := s.statePath != ""
+	s.saveMu.Unlock()
+	if !hasState {
+		return
+	}
+	s.lock.Lock()
+	s.snapSeq++
+	snap := s.snapshotLocked()
+	snap.seq = s.snapSeq
+	s.lock.Unlock()
+	s.writeSnapshot(snap)
 }
 
 func (s *Store) writeSnapshot(snap snapshot) {

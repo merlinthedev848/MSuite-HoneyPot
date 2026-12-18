@@ -2498,12 +2498,41 @@
             }).catch(e => showToast('Error: ' + e));
         }
 
-        function prependAttackRow(ev) {
-            rawEvents.unshift(ev);
-            if (rawEvents.length > 200) rawEvents.pop();
+        let pendingSSE = [];
+        let sseFlushTimer = null;
+        let statsRefreshTimer = null;
+
+        // Under a scan flood the SSE stream can push many events per second.
+        // Batch DOM updates and coalesce stats/ranges polls so the dashboard
+        // stays responsive instead of re-rendering and re-fetching per event.
+        function scheduleStatsRefresh() {
+            if (statsRefreshTimer) return;
+            statsRefreshTimer = setTimeout(() => {
+                statsRefreshTimer = null;
+                updateStats();
+                loadRanges();
+            }, 1500);
+        }
+
+        function queueAttackEvent(ev) {
+            pendingSSE.push(ev);
+            if (sseFlushTimer) return;
+            sseFlushTimer = setTimeout(flushAttackEvents, 250);
+        }
+
+        function flushAttackEvents() {
+            sseFlushTimer = null;
+            if (pendingSSE.length === 0) return;
+            const batch = pendingSSE;
+            pendingSSE = [];
+            rawEvents = batch.reverse().concat(rawEvents).slice(0, 200);
+            const liveIds = new Set(rawEvents.map(e => e.id));
+            [...selectedEventIds].forEach(id => { if (!liveIds.has(id)) selectedEventIds.delete(id); });
+            updateBulkBar();
             applyFilter();
             renderOverviewRows();
             updateVisualIntel();
+            scheduleStatsRefresh();
         }
 
         function openEventModal(idx) {
@@ -2835,9 +2864,7 @@
             es.onmessage = function (e) {
                 try {
                     const ev = JSON.parse(e.data);
-                    prependAttackRow(ev);
-                    updateStats();
-                    loadRanges();
+                    queueAttackEvent(ev);
                 } catch (err) {}
             };
             es.onerror = function () {

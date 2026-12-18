@@ -1,6 +1,7 @@
 package store
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ func TestAttackFeedSurvivesRestart(t *testing.T) {
 		Org:       "Example Net",
 	})
 	st.MarkReported("203.0.113.10")
+	st.Flush()
 
 	again := NewStore(10)
 	if err := again.Load(path); err != nil {
@@ -41,6 +43,42 @@ func TestAttackFeedSurvivesRestart(t *testing.T) {
 	}
 	if again.DistinctIPsSince("203.0.113.0/24", when.Add(-time.Minute)) != 1 {
 		t.Fatal("reloaded feed did not count the address")
+	}
+}
+
+func TestAddEventDebouncesSnapshotsAndFlushWritesNow(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	st := NewStore(100)
+	st.SetStatePath(path)
+
+	for i := 0; i < 20; i++ {
+		st.AddEvent(AttackEvent{ClientIP: "203.0.113.10", Path: "/.env"})
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("AddEvent wrote state synchronously, stat err = %v", err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		again := NewStore(100)
+		if err := again.Load(path); err == nil && len(again.GetRecentEvents(100)) == 20 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("debounced snapshot was not written")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	st.AddEvent(AttackEvent{ClientIP: "203.0.113.11", Path: "/wp-login.php"})
+	st.Flush()
+	again := NewStore(100)
+	if err := again.Load(path); err != nil {
+		t.Fatal(err)
+	}
+	if events := again.GetRecentEvents(100); len(events) != 21 || events[0].ClientIP != "203.0.113.11" {
+		t.Fatalf("state after Flush has %d events, newest = %+v", len(events), events[0])
 	}
 }
 

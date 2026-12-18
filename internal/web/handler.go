@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/merlinthedev848/msuite-honeypot/internal/config"
@@ -30,7 +31,18 @@ type DashboardHandler struct {
 	mtClient *mikrotik.Client
 	fileSys  http.Handler
 	started  time.Time
+
+	routerSyncMu    sync.Mutex
+	routerSyncAt    time.Time
+	routerSyncBusy  bool
+	routerSyncEpoch uint64
+	routerSyncDone  chan struct{}
 }
+
+// routerBlockSyncTTL limits how often dashboard polling asks RouterOS for the
+// address list. RouterOS runs one request at a time per user, so refreshing on
+// every /api/stats call competes with blocking and makes the dashboard lag.
+const routerBlockSyncTTL = 5 * time.Second
 
 func NewDashboardHandler(cfg *config.Config, st *store.Store, mt *mikrotik.Client) *DashboardHandler {
 	sub, err := fs.Sub(staticFS, "static")
@@ -136,30 +148,81 @@ func (h *DashboardHandler) handleConfigSummary(w http.ResponseWriter, r *http.Re
 }
 
 func (h *DashboardHandler) handleStats(w http.ResponseWriter, r *http.Request) {
-	h.syncRouterBlocks()
+	h.startRouterBlocksRefresh(false)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(h.store.GetStats())
 }
 
-// syncRouterBlocks copies the live MikroTik address list into the dashboard.
-// A failed read keeps the previous copy so a blip does not blank the list.
-func (h *DashboardHandler) syncRouterBlocks() {
-	entries, err := h.mtClient.ListBlocked()
-	if err != nil {
-		return
+// startRouterBlocksRefresh copies the live MikroTik address list into the
+// dashboard without blocking the request. At most one refresh runs at a time
+// and, unless force is set, at most once per routerBlockSyncTTL. A failed read
+// keeps the previous copy so a blip does not blank the list.
+func (h *DashboardHandler) startRouterBlocksRefresh(force bool) chan struct{} {
+	h.routerSyncMu.Lock()
+	defer h.routerSyncMu.Unlock()
+	if force {
+		h.routerSyncEpoch++
 	}
-	blocks := make([]store.RouterBlock, 0, len(entries))
-	for _, entry := range entries {
-		if entry.Address == "" {
+	if h.routerSyncBusy {
+		return h.routerSyncDone
+	}
+	if !force && time.Since(h.routerSyncAt) < routerBlockSyncTTL {
+		return nil
+	}
+	h.routerSyncBusy = true
+	h.routerSyncEpoch++
+	epoch := h.routerSyncEpoch
+	h.routerSyncAt = time.Now()
+	done := make(chan struct{})
+	h.routerSyncDone = done
+	go h.runRouterBlocksRefresh(epoch, done)
+	return done
+}
+
+func (h *DashboardHandler) runRouterBlocksRefresh(epoch uint64, done chan struct{}) {
+	for {
+		entries, err := h.mtClient.ListBlocked()
+		h.routerSyncMu.Lock()
+		if epoch != h.routerSyncEpoch {
+			// A forced refresh was requested while this read was in flight.
+			// Read again so the cached copy reflects the action that forced it.
+			epoch = h.routerSyncEpoch
+			h.routerSyncMu.Unlock()
 			continue
 		}
-		blocks = append(blocks, store.RouterBlock{
-			Address: entry.Address,
-			Timeout: entry.Timeout,
-			Comment: entry.Comment,
-		})
+		h.routerSyncAt = time.Now()
+		if err == nil {
+			blocks := make([]store.RouterBlock, 0, len(entries))
+			for _, entry := range entries {
+				if entry.Address == "" {
+					continue
+				}
+				blocks = append(blocks, store.RouterBlock{
+					Address: entry.Address,
+					Timeout: entry.Timeout,
+					Comment: entry.Comment,
+				})
+			}
+			h.store.SetRouterBlocks(blocks)
+		}
+		h.routerSyncBusy = false
+		close(done)
+		h.routerSyncMu.Unlock()
+		return
 	}
-	h.store.SetRouterBlocks(blocks)
+}
+
+// refreshRouterBlocks forces a fresh read and waits briefly for it so an action
+// response is followed by an up-to-date dashboard list.
+func (h *DashboardHandler) refreshRouterBlocks() {
+	done := h.startRouterBlocksRefresh(true)
+	if done == nil {
+		return
+	}
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+	}
 }
 
 func (h *DashboardHandler) handleRanges(w http.ResponseWriter, r *http.Request) {
@@ -326,6 +389,7 @@ func (h *DashboardHandler) handleImportLog(w http.ResponseWriter, r *http.Reques
 	}
 	sum := nginxlog.Summarize(reader, h.cfg.OwnAddresses, h.cfg.ProtectedNets())
 	result := nginxlog.Apply(sum, h.mtClient, h.store)
+	h.refreshRouterBlocks()
 	h.audit(r, "import-log", "", fmt.Sprintf("imported=%d failed=%d", result.Imported, result.Failed))
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(result)
@@ -425,6 +489,7 @@ func (h *DashboardHandler) handleBlock(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
+	h.refreshRouterBlocks()
 
 	h.audit(r, "block", ip, reason)
 	_ = json.NewEncoder(w).Encode(map[string]string{
@@ -461,6 +526,7 @@ func (h *DashboardHandler) handleUnblock(w http.ResponseWriter, r *http.Request)
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
+	h.refreshRouterBlocks()
 
 	h.audit(r, "unblock", ip, "")
 	_ = json.NewEncoder(w).Encode(map[string]string{"status": "unblocked", "ip": ip})
@@ -555,6 +621,7 @@ func (h *DashboardHandler) handleWhitelist(w http.ResponseWriter, r *http.Reques
 	if unblockErr != nil {
 		resp["unblock_error"] = unblockErr.Error()
 	}
+	h.refreshRouterBlocks()
 	h.audit(r, "whitelist", entry, fmt.Sprintf("added=%v unblocked=%d", added, len(removed)))
 	_ = json.NewEncoder(w).Encode(resp)
 }
@@ -626,6 +693,7 @@ func (h *DashboardHandler) handleLANProtection(w http.ResponseWriter, r *http.Re
 		if unblockErr != nil {
 			resp["unblock_error"] = unblockErr.Error()
 		}
+		h.refreshRouterBlocks()
 	}
 	h.audit(r, "lan-protection", fmt.Sprintf("enabled=%v", enabled), "")
 	_ = json.NewEncoder(w).Encode(resp)
@@ -763,6 +831,7 @@ func (h *DashboardHandler) handleBulk(w http.ResponseWriter, r *http.Request) {
 		}
 		results = append(results, res)
 	}
+	h.refreshRouterBlocks()
 	h.audit(r, "bulk-"+action, strings.Join(req.IPs, ","), fmt.Sprintf("%d targets", len(seen)))
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"action":  action,

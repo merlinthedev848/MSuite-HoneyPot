@@ -232,11 +232,14 @@ func (c *Client) UnblockIP(ip string) error {
 		return err
 	}
 	for _, entry := range entries {
+		if addr := strField(entry, "address"); addr != "" && !strings.EqualFold(addr, ip) {
+			continue
+		}
 		id := strField(entry, ".id")
 		if id == "" {
 			continue
 		}
-		delResp, delBody, err := c.do(http.MethodDelete, "/ip/firewall/address-list/"+url.PathEscape(id), nil)
+		delResp, delBody, err := c.do(http.MethodDelete, addressListDeletePath(id), nil)
 		if err != nil {
 			return err
 		}
@@ -249,6 +252,14 @@ func (c *Client) UnblockIP(ip string) error {
 	delete(c.blockedIPs, ip)
 	c.cacheLock.Unlock()
 	return nil
+}
+
+// addressListDeletePath builds the RouterOS REST path for an address-list row.
+// RouterOS .id values look like "*1A". The asterisk must stay literal: RouterOS
+// rejects the percent-encoded "%2A" form with HTTP 400 "missing or invalid
+// resource identifier".
+func addressListDeletePath(id string) string {
+	return "/ip/firewall/address-list/" + strings.ReplaceAll(url.PathEscape(id), "%2A", "*")
 }
 
 // ListBlocked fetches the current address-list entries from MikroTik.

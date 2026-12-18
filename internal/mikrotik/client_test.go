@@ -162,6 +162,41 @@ func TestHTTPRESTBlockAndResource(t *testing.T) {
 	}
 }
 
+func TestUnblockIPKeepsRouterOSIDUnescaped(t *testing.T) {
+	var deleteURI string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/rest/ip/firewall/address-list":
+			if r.URL.Query().Get("list") != "MSuite-Blacklist" || r.URL.Query().Get("address") != "5.2.20.210" {
+				t.Errorf("query = %q", r.URL.RawQuery)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `[{".id":"*1A","list":"MSuite-Blacklist","address":"5.2.20.210"}]`)
+		case r.Method == http.MethodDelete && r.URL.Path == "/rest/ip/firewall/address-list/*1A":
+			deleteURI = r.RequestURI
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient(&config.Config{
+		MikroTikEnabled: true,
+		MikroTikHost:    "10.0.0.1",
+		MikroTikPort:    8480,
+		MikroTikUser:    "admin",
+		MikroTikList:    "MSuite-Blacklist",
+	})
+	c.baseURL = srv.URL + "/rest"
+	if err := c.UnblockIP("5.2.20.210"); err != nil {
+		t.Fatal(err)
+	}
+	if deleteURI != "/rest/ip/firewall/address-list/*1A" {
+		t.Fatalf("delete request URI = %q, want literal asterisk", deleteURI)
+	}
+}
+
 func TestManualBlockCreatesMSuiteBlacklist(t *testing.T) {
 	var method, raw string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

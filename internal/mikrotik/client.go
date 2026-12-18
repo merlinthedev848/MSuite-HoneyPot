@@ -212,52 +212,149 @@ func createdAddressList(body []byte, list, address string) error {
 	return nil
 }
 
-// UnblockIP removes an IP from the MikroTik address-list.
+// UnblockIP removes an IP or CIDR from the MikroTik address-list.
 func (c *Client) UnblockIP(ip string) error {
 	if !c.cfg.MikroTikEnabled || c.cfg.MikroTikHost == "" {
 		return nil
 	}
+	target := strings.TrimSpace(ip)
+	if target == "" {
+		return fmt.Errorf("mikrotik unblock error: empty address")
+	}
 
-	path := fmt.Sprintf("/ip/firewall/address-list?list=%s&address=%s",
-		url.QueryEscape(c.cfg.MikroTikList), url.QueryEscape(ip))
-	resp, respBody, err := c.do(http.MethodGet, path, nil)
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("mikrotik api error (HTTP %d): %s", resp.StatusCode, string(respBody))
-	}
-	entries, err := decodeRecords(respBody)
+	entries, err := c.findAddressListEntries(target)
 	if err != nil {
 		return err
 	}
 	for _, entry := range entries {
-		if addr := strField(entry, "address"); addr != "" && !strings.EqualFold(addr, ip) {
-			continue
-		}
 		id := strField(entry, ".id")
 		if id == "" {
 			continue
 		}
-		delResp, delBody, err := c.do(http.MethodDelete, addressListDeletePath(id), nil)
-		if err != nil {
+		if err := c.deleteAddressListEntry(id); err != nil {
 			return err
-		}
-		if delResp.StatusCode != http.StatusOK && delResp.StatusCode != http.StatusNoContent {
-			return fmt.Errorf("mikrotik delete error (HTTP %d): %s", delResp.StatusCode, strings.TrimSpace(string(delBody)))
 		}
 	}
 
+	c.forget(target)
+	return nil
+}
+
+// findAddressListEntries returns the configured-list rows for address. It first
+// asks RouterOS to filter by exact address. If that returns no match (for
+// example a RouterOS build that ignores the filter or stores the host as
+// "x.x.x.x/32"), it reads the list and matches client-side so a blocked address
+// is not left behind.
+func (c *Client) findAddressListEntries(address string) ([]map[string]any, error) {
+	list := c.cfg.MikroTikList
+	filtered, err := c.getAddressList(fmt.Sprintf("/ip/firewall/address-list?list=%s&address=%s",
+		url.QueryEscape(list), url.QueryEscape(address)))
+	if err != nil {
+		return nil, err
+	}
+	if matches := filterAddressListEntries(filtered, list, address); len(matches) > 0 {
+		return matches, nil
+	}
+	all, err := c.getAddressList(fmt.Sprintf("/ip/firewall/address-list?list=%s", url.QueryEscape(list)))
+	if err != nil {
+		return nil, err
+	}
+	return filterAddressListEntries(all, list, address), nil
+}
+
+func (c *Client) getAddressList(path string) ([]map[string]any, error) {
+	resp, respBody, err := c.do(http.MethodGet, path, nil)
+	if err != nil {
+		return nil, fmt.Errorf("mikrotik api request failed: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("mikrotik api error (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+	}
+	entries, err := decodeRecords(respBody)
+	if err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
+
+func filterAddressListEntries(entries []map[string]any, list, address string) []map[string]any {
+	var out []map[string]any
+	for _, entry := range entries {
+		if entryList := strField(entry, "list"); entryList != "" && list != "" && !strings.EqualFold(entryList, list) {
+			continue
+		}
+		if !sameAddress(strField(entry, "address"), address) {
+			continue
+		}
+		out = append(out, entry)
+	}
+	return out
+}
+
+// sameAddress compares address-list values canonically so "5.2.20.210" and
+// "5.2.20.210/32" (or differently formatted IPv6) are treated as one host.
+func sameAddress(a, b string) bool {
+	a = strings.TrimSpace(a)
+	b = strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return false
+	}
+	if strings.EqualFold(a, b) {
+		return true
+	}
+	_, netA, errA := config.ParseTarget(a)
+	_, netB, errB := config.ParseTarget(b)
+	if errA != nil || errB != nil || netA == nil || netB == nil {
+		return false
+	}
+	return netA.String() == netB.String()
+}
+
+// deleteAddressListEntry removes one row by RouterOS .id. DELETE on the record
+// URL is the documented REST form. If the router rejects that method/path,
+// fall back to the menu's remove command, which some RouterOS builds accept
+// where DELETE on the record URL does not. A 404 means the row is already gone.
+func (c *Client) deleteAddressListEntry(id string) error {
+	delResp, delBody, err := c.do(http.MethodDelete, addressListDeletePath(id), nil)
+	if err != nil {
+		return fmt.Errorf("mikrotik delete request failed: %w", err)
+	}
+	if delResp.StatusCode == http.StatusOK || delResp.StatusCode == http.StatusNoContent || delResp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+	delMsg := strings.TrimSpace(string(delBody))
+	if delResp.StatusCode == http.StatusBadRequest || delResp.StatusCode == http.StatusMethodNotAllowed || delResp.StatusCode == http.StatusNotImplemented {
+		body, _ := json.Marshal(map[string]string{"numbers": id})
+		postResp, postBody, postErr := c.do(http.MethodPost, "/ip/firewall/address-list/remove", body)
+		if postErr == nil && (postResp.StatusCode == http.StatusOK || postResp.StatusCode == http.StatusNoContent) {
+			return nil
+		}
+		if postErr != nil {
+			return fmt.Errorf("mikrotik delete error (HTTP %d): %s; remove fallback failed: %v", delResp.StatusCode, delMsg, postErr)
+		}
+		return fmt.Errorf("mikrotik delete error (HTTP %d): %s; remove fallback error (HTTP %d): %s",
+			delResp.StatusCode, delMsg, postResp.StatusCode, strings.TrimSpace(string(postBody)))
+	}
+	return fmt.Errorf("mikrotik delete error (HTTP %d): %s", delResp.StatusCode, delMsg)
+}
+
+// forget drops a successfully removed address from the local "already blocked"
+// cache so a later hit can add it again without waiting for the cache to expire.
+func (c *Client) forget(ip string) {
 	c.cacheLock.Lock()
 	delete(c.blockedIPs, ip)
+	for key := range c.blockedIPs {
+		if sameAddress(key, ip) {
+			delete(c.blockedIPs, key)
+		}
+	}
 	c.cacheLock.Unlock()
-	return nil
 }
 
 // addressListDeletePath builds the RouterOS REST path for an address-list row.
 // RouterOS .id values look like "*1A". The asterisk must stay literal: RouterOS
 // rejects the percent-encoded "%2A" form with HTTP 400 "missing or invalid
-// resource identifier".
+// resource identifier" (or "no such command prefix" on newer versions).
 func addressListDeletePath(id string) string {
 	return "/ip/firewall/address-list/" + strings.ReplaceAll(url.PathEscape(id), "%2A", "*")
 }

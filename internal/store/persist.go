@@ -11,6 +11,7 @@ type snapshot struct {
 	Events   []AttackEvent `json:"events"`
 	Reported []string      `json:"abuseipdb_reported,omitempty"`
 	Audit    []AuditEntry  `json:"audit,omitempty"`
+	seq      uint64
 }
 
 // SetStatePath enables saving the attack feed. An empty path keeps it in memory only.
@@ -102,9 +103,16 @@ func (s *Store) writeSnapshot(snap snapshot) {
 	if s.statePath == "" {
 		return
 	}
+	// Two writers can race after releasing s.lock. Never let an older snapshot
+	// overwrite a newer one that already reached disk.
+	if snap.seq != 0 && snap.seq <= s.writtenSeq {
+		return
+	}
 	if err := writeSnapshotFile(s.statePath, snap); err != nil {
 		log.Printf("[State] Could not save attack feed: %v", err)
+		return
 	}
+	s.writtenSeq = snap.seq
 }
 
 func writeSnapshotFile(path string, snap snapshot) error {

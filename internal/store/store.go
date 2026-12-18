@@ -109,6 +109,8 @@ type Store struct {
 	reported      map[string]struct{}
 	statePath     string
 	saveMu        sync.Mutex
+	snapSeq       uint64
+	writtenSeq    uint64
 }
 
 type rangeAccum struct {
@@ -167,7 +169,9 @@ func (s *Store) AddEvent(event AttackEvent) AttackEvent {
 	}
 	s.events = append(s.events, event)
 	s.noteRange(event)
+	s.snapSeq++
 	snap := s.snapshotLocked()
+	snap.seq = s.snapSeq
 	s.lock.Unlock()
 	s.writeSnapshot(snap)
 
@@ -196,7 +200,9 @@ func (s *Store) AddAudit(entry AuditEntry) {
 	if len(s.audit) > maxAuditEntries {
 		s.audit = s.audit[len(s.audit)-maxAuditEntries:]
 	}
+	s.snapSeq++
 	snap := s.snapshotLocked()
+	snap.seq = s.snapSeq
 	s.lock.Unlock()
 	s.writeSnapshot(snap)
 }
@@ -379,7 +385,9 @@ func (s *Store) MarkReported(ip string) {
 		s.reported = make(map[string]struct{})
 	}
 	s.reported[ip] = struct{}{}
+	s.snapSeq++
 	snap := s.snapshotLocked()
+	snap.seq = s.snapSeq
 	s.lock.Unlock()
 	s.writeSnapshot(snap)
 }

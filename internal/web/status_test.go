@@ -202,6 +202,12 @@ func TestWhitelistAndLANProtectionEndpoints(t *testing.T) {
 			}
 			_ = json.NewEncoder(w).Encode(items)
 		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/rest/ip/firewall/address-list/"):
+			if strings.Contains(r.RequestURI, "%2A") {
+				t.Errorf("delete encoded the RouterOS id: %s", r.RequestURI)
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"detail":"missing or invalid resource identifier","error":400,"message":"Bad Request"}`)
+				return
+			}
 			id := strings.TrimPrefix(r.URL.Path, "/rest/ip/firewall/address-list/")
 			deleted = append(deleted, id)
 			delete(blocks, id)
@@ -315,6 +321,83 @@ func TestWhitelistAndLANProtectionEndpoints(t *testing.T) {
 	}
 	if len(cfg.WhitelistEntries()) != 0 {
 		t.Fatalf("entries after unwhitelist = %v", cfg.WhitelistEntries())
+	}
+}
+
+func TestUnblockEndpointKeepsLiteralRouterOSID(t *testing.T) {
+	var mu sync.Mutex
+	blocks := map[string]string{"*1A": "5.2.20.210", "*2B": "198.51.100.7"}
+	var deletes []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/rest/ip/firewall/address-list":
+			addrFilter := r.URL.Query().Get("address")
+			items := make([]map[string]string, 0)
+			for id, addr := range blocks {
+				if addrFilter != "" && addr != addrFilter {
+					continue
+				}
+				items = append(items, map[string]string{".id": id, "list": "MSuite-Blacklist", "address": addr})
+			}
+			_ = json.NewEncoder(w).Encode(items)
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/rest/ip/firewall/address-list/"):
+			if strings.Contains(r.RequestURI, "%2A") {
+				t.Errorf("delete encoded the RouterOS id: %s", r.RequestURI)
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = io.WriteString(w, `{"detail":"missing or invalid resource identifier","error":400,"message":"Bad Request"}`)
+				return
+			}
+			id := strings.TrimPrefix(r.URL.Path, "/rest/ip/firewall/address-list/")
+			deletes = append(deletes, id)
+			delete(blocks, id)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, _ := strconv.Atoi(u.Port())
+	cfg := &config.Config{
+		MikroTikEnabled:  true,
+		MikroTikHost:     "127.0.0.1",
+		MikroTikPort:     port,
+		MikroTikUser:     "admin",
+		MikroTikPassword: "secret",
+		MikroTikList:     "MSuite-Blacklist",
+		MikroTikTimeout:  "7d",
+	}
+	h := NewDashboardHandler(cfg, store.NewStore(10), mikrotik.NewClient(cfg))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/unblock", strings.NewReader(`{"ip":"5.2.20.210"}`))
+	rec := httptest.NewRecorder()
+	h.handleUnblock(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unblock status = %d body %s", rec.Code, rec.Body.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp["status"] != "unblocked" || resp["ip"] != "5.2.20.210" {
+		t.Fatalf("unblock response = %v", resp)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if _, still := blocks["*1A"]; still {
+		t.Fatal("blocked row was not deleted from router")
+	}
+	if len(deletes) != 1 || deletes[0] != "*1A" {
+		t.Fatalf("deleted ids = %v, want [*1A]", deletes)
+	}
+	if _, other := blocks["*2B"]; !other {
+		t.Fatal("unrelated block was removed")
 	}
 }
 

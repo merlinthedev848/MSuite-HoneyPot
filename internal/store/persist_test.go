@@ -43,3 +43,30 @@ func TestAttackFeedSurvivesRestart(t *testing.T) {
 		t.Fatal("reloaded feed did not count the address")
 	}
 }
+
+func TestOlderSnapshotCannotOverwriteNewerState(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "state.json")
+	st := NewStore(10)
+	st.SetStatePath(path)
+
+	newer := snapshot{
+		Events: []AttackEvent{{ID: 2, ClientIP: "203.0.113.2"}},
+		seq:    2,
+	}
+	older := snapshot{
+		Events: []AttackEvent{{ID: 1, ClientIP: "203.0.113.1"}},
+		seq:    1,
+	}
+	st.writeSnapshot(newer)
+	st.writeSnapshot(older)
+
+	again := NewStore(10)
+	if err := again.Load(path); err != nil {
+		t.Fatal(err)
+	}
+	events := again.GetRecentEvents(10)
+	if len(events) != 1 || events[0].ClientIP != "203.0.113.2" {
+		t.Fatalf("state after stale write = %+v, want only the newer event", events)
+	}
+}

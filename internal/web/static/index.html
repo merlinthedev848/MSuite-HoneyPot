@@ -2289,6 +2289,7 @@
                 if (lanProtectionEnabled && removed.length > 0) msg += ' — removed ' + removed.length + ' protected router block(s)';
                 showToast(msg);
                 if (res.warning) showToast(res.warning);
+                if (res.unblock_error) showToast('MikroTik unblock failed: ' + res.unblock_error);
                 updateStats();
                 loadWhitelist();
                 loadConfigSummary();

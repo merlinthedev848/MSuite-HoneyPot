@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/merlinthedev848/msuite-honeypot/internal/config"
 )
@@ -194,6 +195,126 @@ func TestUnblockIPKeepsRouterOSIDUnescaped(t *testing.T) {
 	}
 	if deleteURI != "/rest/ip/firewall/address-list/*1A" {
 		t.Fatalf("delete request URI = %q, want literal asterisk", deleteURI)
+	}
+}
+
+func TestUnblockIPFallsBackToFullListAndRemoveCommand(t *testing.T) {
+	var deleteURI, postBody string
+	var postCalls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/rest/ip/firewall/address-list":
+			if r.URL.Query().Get("address") != "" {
+				// Simulate a router that returns nothing for the exact-match filter.
+				_, _ = io.WriteString(w, `[]`)
+				return
+			}
+			if r.URL.Query().Get("list") != "MSuite-Blacklist" {
+				t.Errorf("list query = %q", r.URL.Query().Get("list"))
+			}
+			// The row is stored in /32 form, which the exact string filter misses.
+			_, _ = io.WriteString(w, `[{".id":"*2B","list":"MSuite-Blacklist","address":"203.0.113.7/32"}]`)
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/rest/ip/firewall/address-list/"):
+			deleteURI = r.RequestURI
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"detail":"missing or invalid resource identifier","error":400,"message":"Bad Request"}`)
+		case r.Method == http.MethodPost && r.URL.Path == "/rest/ip/firewall/address-list/remove":
+			postCalls++
+			raw, _ := io.ReadAll(r.Body)
+			postBody = string(raw)
+			_, _ = io.WriteString(w, `[]`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient(&config.Config{
+		MikroTikEnabled: true,
+		MikroTikHost:    "10.0.0.1",
+		MikroTikPort:    8480,
+		MikroTikList:    "MSuite-Blacklist",
+	})
+	c.baseURL = srv.URL + "/rest"
+	c.blockedIPs["203.0.113.7"] = time.Now()
+	if err := c.UnblockIP("203.0.113.7"); err != nil {
+		t.Fatal(err)
+	}
+	if deleteURI != "/rest/ip/firewall/address-list/*2B" {
+		t.Fatalf("delete request URI = %q, want literal asterisk", deleteURI)
+	}
+	if postCalls != 1 || postBody != `{"numbers":"*2B"}` {
+		t.Fatalf("remove fallback calls = %d body = %q", postCalls, postBody)
+	}
+	if len(c.blockedIPs) != 0 {
+		t.Fatalf("blocked cache not cleared: %v", c.blockedIPs)
+	}
+}
+
+func TestUnblockIPTreatsNotFoundAsAlreadyRemoved(t *testing.T) {
+	var postCalls int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/rest/ip/firewall/address-list":
+			_, _ = io.WriteString(w, `[{".id":"*3C","list":"MSuite-Blacklist","address":"198.51.100.9"}]`)
+		case r.Method == http.MethodDelete && r.URL.Path == "/rest/ip/firewall/address-list/*3C":
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":404,"message":"Not Found"}`)
+		case r.Method == http.MethodPost:
+			postCalls++
+			http.Error(w, "unexpected", http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient(&config.Config{
+		MikroTikEnabled: true,
+		MikroTikHost:    "10.0.0.1",
+		MikroTikPort:    8480,
+		MikroTikList:    "MSuite-Blacklist",
+	})
+	c.baseURL = srv.URL + "/rest"
+	if err := c.UnblockIP("198.51.100.9"); err != nil {
+		t.Fatalf("404 delete should count as already removed: %v", err)
+	}
+	if postCalls != 0 {
+		t.Fatalf("unexpected remove fallback calls = %d", postCalls)
+	}
+}
+
+func TestUnblockIPReportsDeleteAndFallbackErrors(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method {
+		case http.MethodGet:
+			_, _ = io.WriteString(w, `[{".id":"*4D","list":"MSuite-Blacklist","address":"198.51.100.10"}]`)
+		case http.MethodDelete:
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"detail":"missing or invalid resource identifier","error":400,"message":"Bad Request"}`)
+		case http.MethodPost:
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"detail":"not enough permissions","error":400,"message":"Bad Request"}`)
+		}
+	}))
+	defer srv.Close()
+
+	c := NewClient(&config.Config{
+		MikroTikEnabled: true,
+		MikroTikHost:    "10.0.0.1",
+		MikroTikPort:    8480,
+		MikroTikList:    "MSuite-Blacklist",
+	})
+	c.baseURL = srv.URL + "/rest"
+	err := c.UnblockIP("198.51.100.10")
+	if err == nil {
+		t.Fatal("expected error when both DELETE and remove fallback fail")
+	}
+	if !strings.Contains(err.Error(), "missing or invalid resource identifier") || !strings.Contains(err.Error(), "not enough permissions") {
+		t.Fatalf("error = %v", err)
 	}
 }
 

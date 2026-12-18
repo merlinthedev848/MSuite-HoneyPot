@@ -481,6 +481,7 @@ func (h *DashboardHandler) unblockRouterEntries(fn func(network *net.IPNet) bool
 		return nil, err
 	}
 	removed := make([]string, 0)
+	var firstErr error
 	for _, entry := range entries {
 		addr := strings.TrimSpace(entry.Address)
 		if addr == "" {
@@ -491,11 +492,15 @@ func (h *DashboardHandler) unblockRouterEntries(fn func(network *net.IPNet) bool
 			continue
 		}
 		if err := h.mtClient.UnblockIP(addr); err != nil {
-			return removed, err
+			// Keep removing the other matching rows; report the failure after.
+			if firstErr == nil {
+				firstErr = fmt.Errorf("could not unblock %s: %w", addr, err)
+			}
+			continue
 		}
 		removed = append(removed, addr)
 	}
-	return removed, nil
+	return removed, firstErr
 }
 
 func (h *DashboardHandler) handleWhitelist(w http.ResponseWriter, r *http.Request) {
